@@ -1,0 +1,1317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wegstr Height Map</title>
+<!--
+  Height map viewer for the Wegstr levelmap exporter.
+  Open this file in any browser (double-click), then load
+    - levelmap_latest.csv from %USERPROFILE%\WegstrLevelMaps
+    - one or more .nc jobs (e.g. shield\shield\cam_wegstr_relaymod\01_top_isolation_V-bit_30.nc)
+  or drag them onto the page. Works offline; no libraries.
+-->
+<style>
+:root{
+  --bg:#f5f4f0;--panel:#fff;--fg:#1d1d1b;--muted:#6b6a64;--line:#dedad1;--accent:#2f6fb0;--warn:#a5521b;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#151514;--panel:#1f1f1d;--fg:#ebe9e4;--muted:#9a978f;--line:#363530;--accent:#82b3e8;--warn:#e39a62;color-scheme:dark;}}
+:root[data-theme="dark"]{--bg:#151514;--panel:#1f1f1d;--fg:#ebe9e4;--muted:#9a978f;--line:#363530;--accent:#82b3e8;--warn:#e39a62;color-scheme:dark;}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);height:100vh;display:flex;overflow:hidden}
+aside{width:300px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow-y:auto}
+main{flex:1;position:relative;min-width:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;cursor:grab;touch-action:none}
+canvas.drag{cursor:grabbing}
+h1{font-size:16px;margin:0 0 4px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px;font-weight:600}
+p,.small{color:var(--muted);font-size:12.5px;line-height:1.45;margin:0 0 8px}
+label{display:flex;align-items:center;gap:8px;margin:6px 0}
+.file{display:block;border:1px dashed var(--line);border-radius:6px;padding:8px 10px;cursor:pointer;margin:6px 0}
+.file:hover{border-color:var(--accent)}
+.file input{display:none}
+.file b{display:block;font-size:13px}
+.file span{font-size:12px;color:var(--muted);word-break:break-all}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{flex:1;border:0;background:none;color:var(--fg);padding:6px 4px;font:inherit;font-size:12.5px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--accent);color:#fff}
+input[type=number]{width:74px;font:inherit;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
+button.plain{font:inherit;font-size:12.5px;border:1px solid var(--line);border-radius:5px;background:none;color:var(--fg);padding:5px 9px;cursor:pointer}
+button.plain:hover{border-color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+td{padding:2px 0;vertical-align:top}td+td{text-align:right;font-variant-numeric:tabular-nums}
+.jobs label{font-size:12.5px;word-break:break-all}
+.legend{height:12px;border-radius:3px;margin:4px 0 2px}
+select{font:inherit;font-size:12.5px;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
+#lineLeg{margin:2px 0 8px}
+.sw{display:inline-block;width:18px;height:4px;border-radius:2px;margin:0 6px 2px 0;vertical-align:middle}
+.legrow{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+#readout{position:absolute;left:12px;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;font-variant-numeric:tabular-nums;pointer-events:none;max-width:calc(100% - 24px)}
+#empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--muted);text-align:center;padding:24px;pointer-events:none}
+#err{color:var(--warn);font-size:12.5px}
+.demo{color:var(--warn);font-weight:600}
+.flag{color:#d0219a;font-weight:700}
+.live{display:flex;align-items:center;gap:8px;font-size:12.5px;margin:-2px 0 6px}
+.live #liveTxt{flex:1;font-variant-numeric:tabular-nums}
+.live button{padding:2px 8px}
+.dot{width:8px;height:8px;border-radius:50%;background:#2e9d4f;flex:none;animation:pulse 1.6s infinite}
+.dot.warn{background:var(--warn)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
+.grid2 label{justify-content:space-between;margin:3px 0;font-size:12.5px}
+.grid2 input[type=number]{width:62px}
+#dtInfo table{margin-top:4px}
+.exp{margin:6px 0 10px}
+.exp button{width:100%;text-align:left;word-break:break-all}
+.exp .small{margin:4px 0 0}
+@keyframes pulse{50%{opacity:.35}}
+.title{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px}
+.title h1{margin:0}
+button.info{flex:none;width:24px;height:24px;border-radius:50%;border:1.5px solid var(--accent);background:none;color:var(--accent);font:600 13px Georgia,serif;font-style:italic;cursor:pointer;padding:0}
+button.info:hover{background:var(--accent);color:#fff}
+dialog{max-width:620px;width:calc(100% - 32px);max-height:calc(100vh - 48px);border:1px solid var(--line);border-radius:10px;background:var(--panel);color:var(--fg);padding:0}
+dialog::backdrop{background:rgba(0,0,0,.35)}
+dialog .body{padding:4px 22px 18px;overflow-y:auto}
+dialog .head{display:flex;justify-content:space-between;align-items:center;padding:14px 22px 6px;position:sticky;top:0;background:var(--panel)}
+dialog h3{font-size:14px;margin:16px 0 4px}
+dialog p,dialog li{font-size:13.5px;line-height:1.5;color:var(--fg)}
+dialog ul{margin:4px 0 8px;padding-left:20px}
+dialog code{font-size:12.5px;background:var(--bg);padding:1px 4px;border-radius:3px}
+@media (max-width:720px){body{flex-direction:column;height:auto;overflow:auto}aside{width:auto;border-right:0;border-bottom:1px solid var(--line)}main{height:70vh}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="title"><h1>Wegstr height map</h1><button class="info" id="infoBtn" title="How to use this page" aria-label="Help">i</button></div>
+  <p>Auto-level map from the levelmap exporter, drawn under the loaded G-code. Drop files anywhere on the page.</p>
+
+  <label class="file"><input type="file" id="csvIn" accept=".csv,text/csv"><b>Height map CSV</b><span id="csvName">%USERPROFILE%\WegstrLevelMaps\levelmap_latest.csv</span></label>
+  <div id="live" class="live" hidden><span id="liveDot" class="dot"></span><span id="liveTxt"></span><button class="plain" id="liveStop">Stop</button></div>
+  <p class="small" id="noLive" hidden>Live update needs Chrome or Edge. Here, drop the CSV again to refresh.</p>
+  <label class="file"><input type="file" id="ncIn" multiple accept=".nc,.gcode,.ngc,.tap,.txt"><b>G-code jobs</b><span id="ncName">one or more .nc files</span></label>
+  <div class="jobs" id="jobs"></div>
+  <div id="err"></div>
+
+  <h2>Map</h2>
+  <div class="seg" id="modeSeg">
+    <button data-m="smooth" class="on" title="Inverse-distance interpolation between probe points">Smooth</button>
+    <button data-m="cells" title="Piecewise-constant cells, the way Wegstr applies the correction">Wegstr cells</button>
+    <button data-m="points" title="Probe points only">Points</button>
+  </div>
+  <label><input type="checkbox" id="detilt"> Remove best-fit plane (show warp only)</label>
+  <label><input type="checkbox" id="labels" checked> Value labels when zoomed in</label>
+  <label><input type="checkbox" id="rapids"> Show rapids</label>
+  <label>Toolpath colour <select id="lineCol"><option value="plain">black</option><option value="depth">by cut depth</option></select></label>
+  <div id="lineLeg" hidden></div>
+  <label><input type="checkbox" id="dims" checked> Show board size</label>
+  <label><input type="checkbox" id="jumpOn" checked> Flag neighbour jumps over <input type="number" id="jumpTh" step="5" min="4" value="50"> µm</label>
+  <label><input type="checkbox" id="outOn" checked> Ignore outliers over <input type="number" id="outTh" step="10" min="20" value="100"> µm</label>
+  <label>Raster mm <input type="number" id="raster" step="0.5" min="0.1"></label>
+  <label>Shift map X <input type="number" id="dx" step="0.1" value="0"> Y <input type="number" id="dy" step="0.1" value="0"></label>
+
+  <div class="legend" id="legend"></div>
+  <div class="legrow"><span id="lgLo">low</span><span id="lgMid"></span><span id="lgHi">high</span></div>
+  <p class="small">Surface height relative to the first probe point, which equals the Z correction Wegstr adds (positive: tool rises).</p>
+
+  <h2>Time estimate</h2>
+  <p class="small">Feed moves at the F in the file, rapids at the speed below. No acceleration, so real runs take somewhat longer; compare with a real run and set the factor.</p>
+  <div class="grid2">
+    <label>Rapid mm/min <input type="number" id="tRapid" step="100" min="10" value="1000"></label>
+    <label>Feed override % <input type="number" id="tOver" step="10" min="1" value="100"></label>
+    <label>Real / estimate × <input type="number" id="tFactor" step="0.05" min="0.1" value="1"></label>
+  </div>
+  <div id="timeInfo" class="small"></div>
+  <label>Running <select id="tJob" style="flex:1;min-width:0"></select></label>
+  <label>at G-code line <input type="number" id="tLine" min="1" step="1" placeholder="line"></label>
+  <div id="tNow" class="small"></div>
+
+  <h2>Leveled G-code</h2>
+  <p class="small">Writes a copy of each job with the map built into Z, so the depth follows the board smoothly. Run it with Wegstr auto-level <b>off</b>, on the same clamping as the probe run.</p>
+  <label>Change Z only above <input type="number" id="zTol" step="1" min="1" value="5"> µm</label>
+  <label>Z0 touched off at X <input type="number" id="refX" step="0.5" value="0"> Y <input type="number" id="refY" step="0.5" value="0"></label>
+  <div id="exports"></div>
+
+  <h2>Depth test</h2>
+  <p class="small">A ladder of short lines, each one step deeper, to read with the camera where the bit starts to cut and how wide it cuts. Lines get deeper in +Y.</p>
+  <div class="grid2">
+    <label>First Z <input type="number" id="dtZ0" step="0.01" value="0"></label>
+    <label>Step <input type="number" id="dtStep" step="0.005" min="0.001" value="0.01"></label>
+    <label>Lines <input type="number" id="dtN" step="1" min="1" value="11"></label>
+    <label>Length <input type="number" id="dtLen" step="0.5" min="0.5" value="3"></label>
+    <label>Spacing <input type="number" id="dtPitch" step="0.1" min="0.2" value="1"></label>
+    <label>Safe Z <input type="number" id="dtSafe" step="0.5" value="1"></label>
+    <label>Feed <input type="number" id="dtFeed" step="10" min="1" value="100"></label>
+    <label>Plunge <input type="number" id="dtPlunge" step="5" min="1" value="30"></label>
+    <label>Spindle <input type="number" id="dtRpm" step="1000" min="0" value="11000"></label>
+    <label>V angle° <input type="number" id="dtAngle" step="5" min="0" value="30"></label>
+    <label>Tip mm <input type="number" id="dtTip" step="0.01" min="0" value="0.1"></label>
+  </div>
+  <label>Ladders at X,Y <input type="text" id="dtPos" value="5,5" style="flex:1;min-width:0;font:inherit;padding:3px 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)"></label>
+  <p class="small">Lower-left corner of each ladder, separated by <code>;</code>. Each ladder is length × (lines − 1) × spacing mm.</p>
+  <p><button class="plain" id="dtCorners">Corners + centre of board</button> <button class="plain" id="dtAdd">Add to view</button> <button class="plain" id="dtSave">⤓ depth_test.nc</button></p>
+  <div id="dtInfo" class="small"></div>
+
+  <h2>Stats</h2>
+  <table id="stats"><tr><td colspan="2" class="small">No map loaded.</td></tr></table>
+
+  <h2>Tools</h2>
+  <p><button class="plain" id="fitBtn">Fit view</button> <button class="plain" id="demoBtn">Synthetic demo map</button></p>
+  <p class="small">The demo invents a tilted, bowed board probed the way Wegstr does it (first toolpath point in each cell), so you can try the viewer before a real probe run.</p>
+</aside>
+<main>
+  <canvas id="cv"></canvas>
+  <div id="empty">Load a height map CSV and/or G-code jobs.<br>Scroll to zoom, drag to pan, double-click to fit.</div>
+  <div id="readout" hidden></div>
+</main>
+
+<dialog id="help">
+  <div class="head"><h1>How to use this page</h1><button class="plain" id="helpClose">Close</button></div>
+  <div class="body">
+    <h3>Loading files</h3>
+    <p>Drag files onto the page, or click the two boxes at the top left. The browser can only open files you pick, so nothing loads automatically.</p>
+    <ul>
+      <li><b>Height map CSV</b> is <code>levelmap_latest.csv</code> in <code>%USERPROFILE%\WegstrLevelMaps</code>, written by the exporter once the map has stopped changing for the settle time set in <code>Wegstr.cfg</code> (<code>-Dwegstr.levelmap.settle</code>, in ms).</li>
+      <li><b>G-code jobs</b> are the <code>.nc</code> files. You can load several; each gets a checkbox to show or hide it.</li>
+    </ul>
+    <p><b>Live update</b> (Chrome or Edge): a CSV picked with the box or dropped on the page is re-read every second, so the map grows while Wegstr probes. A green dot and the time of the last update show under the box; <b>Stop</b> ends it. Your zoom and pan are kept. The first time, the browser may ask to allow reading the file. In other browsers, drop the CSV again to refresh.</p>
+    <p>Scroll to zoom, drag to pan, double-click to fit. Hover to read the position and surface height under the cursor.</p>
+
+    <h3>What the colours mean</h3>
+    <p>Surface height relative to the first probe point, which is 0 by definition. This equals the Z correction Wegstr adds to the programmed depth: blue means the surface is lower and the tool goes down, red means higher and the tool goes up. One motor step is 0.004 mm, so values come in steps of that size.</p>
+
+    <h3>Map modes</h3>
+    <ul>
+      <li><b>Smooth</b> interpolates between probe points. It is a picture of the board; Wegstr itself does not correct this smoothly.</li>
+      <li><b>Wegstr cells</b> shows what the machine actually applies: one constant offset per raster cell, with a short ramp at each boundary. Blank cells were never probed because no toolpath passes through them.</li>
+      <li><b>Points</b> shows only the measured probe points.</li>
+    </ul>
+    <p>Wegstr probes the first toolpath point that falls in each cell, not the cell centre, so the dots sit at irregular places, often on a cell edge.</p>
+
+    <h3>Remove best-fit plane</h3>
+    <p>The measurement mixes two things. <b>Tilt</b> is a flat board sitting at a slight angle (dirt under a corner, uneven clamping); <b>warp</b> is the board itself being bent. The best-fit plane is the flat tilted surface closest to all probe points. Ticking the box subtracts it, leaving only the warp.</p>
+    <p>If the colours mostly vanish, the board is flat and just tilted: clean and re-clamp, or rely on auto-level. If a pattern remains, the board is bent, and a finer raster helps. This only changes the display, never the CSV or the machine.</p>
+
+    <h3>Other controls</h3>
+    <ul>
+      <li><b>Raster</b> is the probe cell size, read from the CSV. Only change it if the file header is wrong.</li>
+      <li><b>Shift map X / Y</b> moves the map relative to the G-code, in case the two do not line up.</li>
+      <li><b>Show rapids</b> draws the non-cutting moves as dashed lines.</li>
+      <li><b>Toolpath colour → by cut depth</b> colours each cutting move by how far below Z0 it goes (purple shallow, yellow deep), over all visible jobs. With a few distinct depths the legend lists them; for a leveled file, whose depth varies smoothly, it shows a colour bar.</li>
+      <li><b>Show board size</b> draws a dashed rectangle with the width and height. If a cutout job is loaded (name contains cutout, outline, edge or profile), the board is its path shrunk by the tool radius, taken from a <code>(… dia 1 mm)</code> header comment; this assumes the router runs outside the board edge. Otherwise it is the extent of all visible cutting moves.</li>
+      <li><b>Ignore outliers over … µm</b> compares every point with the median of the points up to two cells around it. A point further off than the limit is a bad touch (a chip, a clamp, a burr, a hole edge) and gets an orange cross. While the box is ticked, it is left out of the smooth map, the colour scale, the best-fit plane, Max/Min Z and the leveled G-code, which then interpolates across it from the points around it, and the leveled file lists it in its header. Unticked, the cross is dashed and the point is used. <b>Wegstr cells</b> always shows the real value, because Wegstr itself applies it: with Wegstr's own auto-level, re-probe instead. Keep the limit well above the real warp between cells (normally under 30 µm).</li>
+      <li><b>Flag neighbour jumps</b> joins two neighbouring cells (sharing an edge) with a magenta line, and rings both probe points, when their measured heights differ by more than the threshold (default 50 µm). It uses the raw values, so it is not affected by removing the plane. A jump that large is either a real feature (a burr, chip or dirt under the probe, the board edge, a clamp) or a bad probe touch, and it is where Wegstr's step-wise correction leaves the biggest depth error in the cut. Worth looking at before milling.</li>
+      <li><b>Synthetic demo map</b> invents a tilted, bowed board probed the way Wegstr does it. It is clearly marked as demo data.</li>
+    </ul>
+
+    <h3>Time estimate</h3>
+    <p>For each visible job: the feed moves (G01/G02/G03, arcs at their true length) at the F in the file divided by the feed override, plus the rapids (G00) at the rapid speed you enter, because that is a machine setting and not in the G-code. Acceleration is ignored, so short zig-zag moves make a real run longer than the estimate. After a real run, set <b>Real / estimate</b> to the ratio and later estimates will include it. Tool changes and pauses (M00/M01/M06) are counted but not timed, and probing time is not included. The three values are remembered in this browser.</p>
+    <p>While a job runs, pick it under <b>Running</b> and type the line number Wegstr shows (the line in the .nc file, counting every line). You get the time left in that job and, if more jobs are listed below it, the time until all of them are done, with the clock time. Later jobs do not include tool changes.</p>
+    <h3>Leveled G-code</h3>
+    <p>Each loaded job gets a button that writes <code>&lt;name&gt;_leveled.nc</code>: the same program with the height map built into Z, so the depth follows the board smoothly instead of in steps per cell.</p>
+    <ul>
+      <li>The surface is a triangle mesh through the raw probe values (not the plane-removed view), linear inside each triangle. Outside the probed area the value at the nearest edge is used; the result line says how much of the path that was.</li>
+      <li>Only points at or below Z0 are changed: to programmed Z plus (map height there − map height at the Z0 point). Rapids, safe Z, feeds and spindle lines stay as they are.</li>
+      <li><b>Change Z only above</b> (default 5 µm): a move that has no Z word of its own is kept exactly as written if the surface under it stays within this of the current depth. Otherwise only the points needed to stay within it are written. Arcs that need correcting become short G01 lines, at most 5 µm off the arc.</li>
+      <li><b>Z0 touched off at</b>: where you set Z0 on the machine before running the file (default X0 Y0, the job zero). It is marked on the plot. If you touch off somewhere else, enter that point.</li>
+    </ul>
+    <p>Run the leveled file with Wegstr auto-level <b>off</b>, or the correction is applied twice. Probe and mill without unclamping in between: a board that moves makes the map wrong.</p>
+
+    <h3>Depth test</h3>
+    <p>Makes <code>depth_test.nc</code>: at each position a ladder of short lines (default 11 lines, 3 mm long, 1 mm apart), starting at <b>First Z</b> and one <b>Step</b> deeper per line, deeper in +Y. Mill it and look at it with the Wegstr camera:</p>
+    <ul>
+      <li>The first line that just scratches the copper shows where the surface really is relative to Z0.</li>
+      <li>The groove widths, compared with the table (a V-bit of the given angle and tip), show the real tip size and depth.</li>
+      <li><b>Corners + centre of board</b> places five ladders. <b>Add to view</b> shows them on the plot and adds a <code>depth_test_leveled.nc</code> button above. Milled leveled with auto-level off, the same line should start cutting in all five places; if it does not, the map or Z0 is off there.</li>
+    </ul>
+
+    <h3>Stats</h3>
+    <ul>
+      <li><b>Cell grid</b>: the extent of the probed cells, and how many inside that area were not probed.</li>
+      <li><b>Tilt X / Y</b>: slope of the best-fit plane, in mm per 100 mm.</li>
+      <li><b>Warp after plane</b>: the height range left once tilt is removed.</li>
+      <li><b>Worst cell step</b>: the largest jump between neighbouring cells, which is where Wegstr's correction leaves a visible step in the cut. A finer raster reduces it.</li>
+      <li><b>Cell origin (est.)</b>: where Wegstr's grid starts, worked out from where the probes landed. "inconsistent" means the raster or the data does not fit a regular grid.</li>
+    </ul>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const S = { map: null, jobs: [], mode: "smooth", heat: null, view: null };
+
+// ------------------------------------------------------------------ parsing
+
+function parseCSV(text) {
+  const meta = {}, pts = [];
+  let head = null;
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) {
+      for (const m of line.matchAll(/(\w+)=([-+\d.]+)/g)) meta[m[1]] = parseFloat(m[2]);
+      const ex = line.match(/exported\s+(\S+)/);
+      if (ex) meta.exported = ex[1].slice(0, 19);
+      continue;
+    }
+    const c = line.split(",");
+    if (!head) { head = c.map(s => s.trim()); continue; }
+    const g = k => parseFloat(c[head.indexOf(k)]);
+    const p = { i: g("cell_i"), j: g("cell_j"), x: g("x_mm"), y: g("y_mm"), z: g("z_offset_mm") };
+    if (isFinite(p.x) && isFinite(p.y) && isFinite(p.z)) pts.push(p);
+  }
+  if (!head || !head.includes("z_offset_mm")) throw new Error("Not a levelmap CSV: no z_offset_mm column.");
+  if (!pts.length) throw new Error("The CSV has no points with X/Y coordinates.");
+  return { meta, pts };
+}
+
+// Returns {cut: Float32Array of x0,y0,x1,y1 segments, air: same, bb}
+function parseGcode(text) {
+  // feed moves go to cut first; those at travel height are moved to air at the end, once the
+  // travel Z is known (a leveled file cuts slightly above Z0 where the board is high)
+  let cut = [], air = [], cutZ = [], cutTop = [], travel = Infinity;   // cutZ: mean Z of each cut segment
+  const bb = [Infinity, Infinity, -Infinity, -Infinity];
+  let x = 0, y = 0, z = 0, mode = 0, abs = true, k = 1;
+  const grow = (px, py) => { bb[0] = Math.min(bb[0], px); bb[1] = Math.min(bb[1], py); bb[2] = Math.max(bb[2], px); bb[3] = Math.max(bb[3], py); };
+  let dia = null;
+  // for the time estimate: feed moves are summed as minutes at their own F, rapids as length,
+  // since the rapid speed is a machine setting and not in the file
+  let f = 0, feedMin = 0, feedLen = 0, rapidLen = 0, noFeed = 0, pauses = 0;
+  const lines = text.split(/\r?\n/), atF = new Float64Array(lines.length + 1), atR = new Float64Array(lines.length + 1);
+  for (let ln = 0; ln < lines.length; ln++) {
+    let line = lines[ln];
+    atF[ln] = feedMin; atR[ln] = rapidLen;   // totals before line ln+1 (1-based) runs
+    const dm = dia === null && line.match(/\(.*\bdia\w*\s*[:=]?\s*(\d+\.?\d*)\s*mm/i);
+    if (dm) dia = parseFloat(dm[1]);
+    line = line.replace(/\([^)]*\)/g, "").replace(/;.*/, "").toUpperCase();
+    const w = {};
+    for (const m of line.matchAll(/([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))/g)) {
+      const v = parseFloat(m[2]);
+      if (m[1] === "G") {
+        if (v === 0 || v === 1 || v === 2 || v === 3) mode = v;
+        else if (v === 90) abs = true; else if (v === 91) abs = false;
+        else if (v === 20) k = 25.4; else if (v === 21) k = 1;
+      } else if (m[1] === "M" && (v === 0 || v === 1 || v === 6)) pauses++;
+      else w[m[1]] = v;
+    }
+    if ("F" in w) f = w.F * k;
+    if (!("X" in w || "Y" in w || "Z" in w)) continue;
+    const nx = "X" in w ? (abs ? 0 : x) + w.X * k : x;
+    const ny = "Y" in w ? (abs ? 0 : y) + w.Y * k : y;
+    const nz = "Z" in w ? (abs ? 0 : z) + w.Z * k : z;
+    let len = Math.hypot(nx - x, ny - y, nz - z);
+    if ((mode === 2 || mode === 3) && ("I" in w || "J" in w) && (nx !== x || ny !== y)) {
+      const cx = x + (w.I || 0) * k, cy = y + (w.J || 0) * k, r = Math.hypot(x - cx, y - cy);
+      let d = Math.atan2(ny - cy, nx - cx) - Math.atan2(y - cy, x - cx);
+      if (mode === 3 && d <= 0) d += 2 * Math.PI;
+      if (mode === 2 && d >= 0) d -= 2 * Math.PI;
+      len = Math.hypot(Math.abs(d) * r, nz - z);
+    }
+    if (mode === 0) rapidLen += len;
+    else if (f > 0) { feedMin += len / f; feedLen += len; }
+    else noFeed += len;
+    if (nx !== x || ny !== y) {
+      const out = mode !== 0 ? cut : air, top = Math.max(z, nz);
+      if (mode === 0) travel = Math.min(travel, top);
+      if ((mode === 2 || mode === 3) && ("I" in w || "J" in w)) {
+        const cx = x + (w.I || 0) * k, cy = y + (w.J || 0) * k, r = Math.hypot(x - cx, y - cy);
+        const a0 = Math.atan2(y - cy, x - cx);
+        let d = Math.atan2(ny - cy, nx - cx) - a0;
+        if (mode === 3 && d <= 0) d += 2 * Math.PI;
+        if (mode === 2 && d >= 0) d -= 2 * Math.PI;
+        const n = Math.max(2, Math.ceil(Math.abs(d) * r / 0.2));
+        let px = x, py = y;
+        for (let s = 1; s <= n; s++) {
+          const a = a0 + d * s / n;
+          const qx = s === n ? nx : cx + r * Math.cos(a), qy = s === n ? ny : cy + r * Math.sin(a);
+          out.push(px, py, qx, qy); grow(qx, qy); px = qx; py = qy;
+          if (out === cut) { cutZ.push(z + (nz - z) * (s - 0.5) / n); cutTop.push(top); }
+        }
+      } else {
+        out.push(x, y, nx, ny);
+        if (out === cut) { cutZ.push((z + nz) / 2); cutTop.push(top); }
+      }
+      grow(x, y); grow(nx, ny);
+    }
+    x = nx; y = ny; z = nz;
+  }
+  atF[lines.length] = feedMin; atR[lines.length] = rapidLen;
+  // a feed move counts as cutting below half the travel height (no rapids seen: at or below Z0)
+  const lim = isFinite(travel) && travel > 0 ? travel / 2 : 1e-6;
+  if (cutTop.some(t => t > lim)) {
+    const c = [], cz = [];
+    for (let k = 0; k < cutTop.length; k++) {
+      const q = cut.slice(4 * k, 4 * k + 4);
+      if (cutTop[k] > lim) air.push(...q); else { c.push(...q); cz.push(cutZ[k]); }
+    }
+    cut = c; cutZ = cz;
+  }
+  const cbb = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < cut.length; i += 2) {
+    cbb[0] = Math.min(cbb[0], cut[i]); cbb[1] = Math.min(cbb[1], cut[i + 1]);
+    cbb[2] = Math.max(cbb[2], cut[i]); cbb[3] = Math.max(cbb[3], cut[i + 1]);
+  }
+  let zLo = Infinity, zHi = -Infinity;
+  for (const v of cutZ) { zLo = Math.min(zLo, v); zHi = Math.max(zHi, v); }
+  return { cut: Float32Array.from(cut), air: Float32Array.from(air), cutZ: Float32Array.from(cutZ), zLo, zHi, bb, cbb, dia,
+    time: { feedMin, feedLen, rapidLen, noFeed, pauses, lines: lines.length - (lines[lines.length - 1] === "" ? 1 : 0), atF, atR } };
+}
+
+// Board outline: the cutout job's path shrunk by the tool radius (the router runs outside
+// the board edge), or else the extent of all visible cutting moves.
+function boardRect() {
+  const on = S.jobs.filter(j => j.on && isFinite(j.cbb[0]));
+  if (!on.length) return null;
+  const cut = on.find(j => /cut.?out|outline|edge|profile/i.test(j.name));
+  if (cut) {
+    const r = (cut.dia || 0) / 2, b = cut.cbb;
+    return { x0: b[0] + r, y0: b[1] + r, x1: b[2] - r, y1: b[3] - r, kind: "cutout", job: cut };
+  }
+  const b = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const j of on) { b[0] = Math.min(b[0], j.cbb[0]); b[1] = Math.min(b[1], j.cbb[1]); b[2] = Math.max(b[2], j.cbb[2]); b[3] = Math.max(b[3], j.cbb[3]); }
+  return { x0: b[0], y0: b[1], x1: b[2], y1: b[3], kind: "toolpaths" };
+}
+
+// ------------------------------------------------------------------ map model
+
+function fitPlane(pts) {
+  // least squares z = a + b x + c y
+  let n = 0, sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0;
+  for (const p of pts) { n++; sx += p.x; sy += p.y; sz += p.z; sxx += p.x * p.x; syy += p.y * p.y; sxy += p.x * p.y; sxz += p.x * p.z; syz += p.y * p.z; }
+  const det3 = (m) => m[0]*(m[4]*m[8]-m[5]*m[7]) - m[1]*(m[3]*m[8]-m[5]*m[6]) + m[2]*(m[3]*m[7]-m[4]*m[6]);
+  const A = [n, sx, sy, sx, sxx, sxy, sy, sxy, syy], D = det3(A);
+  if (n < 3 || Math.abs(D) < 1e-9) return null;
+  const rep = (col, v) => A.map((e, idx) => idx % 3 === col ? v[Math.floor(idx / 3)] : e);
+  const r = [sz, sxz, syz];
+  return { a: det3(rep(0, r)) / D, b: det3(rep(1, r)) / D, c: det3(rep(2, r)) / D };
+}
+
+// A bad touch (chip, clamp, burr) shows as one point far from the points around it. Compare each
+// point with the median of the points within two cells (5 x 5 window, or 2.5 rasters when there
+// are no cell indices): wide enough that two bad points side by side do not hide each other.
+function findOutliers(pts, raster, th) {
+  const byKey = new Map(pts.map(p => [p.i + ";" + p.j, p])), out = new Map();
+  for (const p of pts) {
+    let nb = [];
+    if (isFinite(p.i) && isFinite(p.j)) {
+      for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
+        const q = (a || b) && byKey.get((p.i + a) + ";" + (p.j + b)); if (q) nb.push(q.z);
+      }
+    } else nb = pts.filter(q => q !== p && Math.hypot(q.x - p.x, q.y - p.y) < 2.5 * raster).map(q => q.z);
+    if (nb.length < 3) continue;
+    nb.sort((a, b) => a - b);
+    const h = nb.length >> 1, med = nb.length % 2 ? nb[h] : (nb[h - 1] + nb[h]) / 2;
+    if (Math.abs(p.z - med) > th + 1e-9) out.set(p, p.z - med);
+  }
+  return out;
+}
+
+function rebuild() {
+  const m = S.map;
+  if (m) {
+    const dx = +$("dx").value || 0, dy = +$("dy").value || 0;
+    m.raster = +$("raster").value || m.meta.raster_mm || 1;
+    m.outliers = findOutliers(m.pts, m.raster, (+$("outTh").value || 100) / 1000);
+    const skip = $("outOn").checked ? m.outliers : new Map();
+    m.plane = fitPlane(m.pts.filter(p => !skip.has(p)));
+    const detilt = $("detilt").checked && m.plane;
+    m.view = m.pts.map(p => ({ ...p, x: p.x + dx, y: p.y + dy, out: skip.has(p), dev: m.outliers.get(p),
+      v: detilt ? p.z - (m.plane.a + m.plane.b * p.x + m.plane.c * p.y) : p.z }));
+    let lo = Infinity, hi = -Infinity;
+    for (const p of m.view) if (!p.out) { lo = Math.min(lo, p.v); hi = Math.max(hi, p.v); }
+    if (hi - lo < 1e-6) { lo -= 0.004; hi += 0.004; }
+    m.lo = lo; m.hi = hi;
+    m.surf = null;
+    m.cells = estimateCells(m.view, m.raster);
+    // Neighbouring cells (sharing an edge) whose raw offsets differ by more than the threshold.
+    // Raw z, not the detilted value: this is the step Wegstr actually applies.
+    const th = (+$("jumpTh").value || 50) / 1000;
+    m.jumps = [];
+    if (m.cells) for (const p of m.view) for (const [di, dj] of [[1, 0], [0, 1]]) {
+      const q = m.cells.byKey.get((p.i + di) + ";" + (p.j + dj));
+      if (q && Math.abs(q.z - p.z) > th + 1e-9) m.jumps.push({ p, q, dz: q.z - p.z });
+    }
+  }
+  S.heat = null;
+  updateStats(); updateLegend(); draw();
+}
+
+// Wegstr cell (i,j) spans X [ox+i r, ox+(i+1) r) and Y (oy-(j+1) r, oy-j r].
+// The origin isn't exported, so bracket it from where the probes landed.
+function estimateCells(view, r) {
+  let oxLo = -Infinity, oxHi = Infinity, oyLo = -Infinity, oyHi = Infinity, n = 0;
+  for (const p of view) {
+    if (!isFinite(p.i) || !isFinite(p.j)) continue;
+    n++;
+    oxLo = Math.max(oxLo, p.x - (p.i + 1) * r); oxHi = Math.min(oxHi, p.x - p.i * r);
+    oyLo = Math.max(oyLo, p.y + p.j * r);       oyHi = Math.min(oyHi, p.y + (p.j + 1) * r);
+  }
+  if (!n) return null;
+  const consistent = oxLo <= oxHi + 1e-6 && oyLo <= oyHi + 1e-6;
+  const ox = (oxLo + oxHi) / 2, oy = (oyLo + oyHi) / 2;
+  const byKey = new Map(view.map(p => [p.i + ";" + p.j, p]));
+  return { ox, oy, r, consistent, byKey };
+}
+
+function valueAt(x, y) {
+  const m = S.map; if (!m) return null;
+  if (S.mode === "cells" && m.cells) {
+    const c = m.cells, i = Math.floor((x - c.ox) / c.r), j = Math.floor((c.oy - y) / c.r);
+    const p = c.byKey.get(i + ";" + j);
+    return p ? { v: p.v, near: p, d: Math.hypot(p.x - x, p.y - y) } : null;
+  }
+  let num = 0, den = 0, best = null, bd = Infinity;
+  for (const p of m.view) {
+    if (p.out) continue;
+    const d2 = (p.x - x) ** 2 + (p.y - y) ** 2;
+    if (d2 < bd) { bd = d2; best = p; }
+    if (d2 < 1e-12) { num = p.v; den = 1; break; }
+    const w = 1 / (d2 * d2);            // power 4 on distance keeps it local
+    num += w * p.v; den += w;
+  }
+  return { v: num / den, near: best, d: Math.sqrt(bd) };
+}
+
+// ------------------------------------------------------------------ leveled G-code
+// The map is baked into the G-code: every point at or below Z0 gets Z + h(x,y) - h(ref),
+// where h is a linear interpolation over a Delaunay triangulation of the raw probe values.
+// Cutting moves are split into short G01 pieces so the depth follows the surface.
+
+// Bowyer-Watson. A tiny deterministic jitter breaks the ties that grid-like probe points cause.
+function delaunay(P) {
+  const n = P.length;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of P) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+  const d = Math.max(x1 - x0, y1 - y0) || 1, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  const V = P.map((p, i) => [p.x - cx + d * 1e-7 * Math.sin(i * 12.9898), p.y - cy + d * 1e-7 * Math.sin(i * 78.233)]);
+  V.push([-100 * d, -100 * d], [0, 100 * d], [100 * d, -100 * d]);
+  const circ = (a, b, c) => {
+    const [ax, ay] = V[a], [bx, by] = V[b], [qx, qy] = V[c];
+    const D = 2 * (ax * (by - qy) + bx * (qy - ay) + qx * (ay - by));
+    const A = ax * ax + ay * ay, B = bx * bx + by * by, C = qx * qx + qy * qy;
+    const ux = (A * (by - qy) + B * (qy - ay) + C * (ay - by)) / D, uy = (A * (qx - bx) + B * (ax - qx) + C * (bx - ax)) / D;
+    return { a, b, c, ux, uy, r2: (ax - ux) ** 2 + (ay - uy) ** 2 };
+  };
+  let tris = [circ(n, n + 1, n + 2)];
+  for (let i = 0; i < n; i++) {
+    const [px, py] = V[i], keep = [], edges = new Map();
+    for (const t of tris) {
+      if ((px - t.ux) ** 2 + (py - t.uy) ** 2 < t.r2) {
+        for (const [u, v] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]]) {
+          const k = u < v ? u + "," + v : v + "," + u;
+          edges.set(k, edges.has(k) ? null : [u, v]);
+        }
+      } else keep.push(t);
+    }
+    for (const e of edges.values()) if (e) keep.push(circ(e[0], e[1], i));
+    tris = keep;
+  }
+  return tris.filter(t => t.a < n && t.b < n && t.c < n).map(t => [t.a, t.b, t.c]);
+}
+
+// Returns h(x, y) -> {z, inside}. Outside the triangulated area the nearest boundary edge is used.
+function getSurface() {
+  const m = S.map;
+  if (m.surf) return m.surf;
+  const seen = new Set(), P = [];
+  for (const p of m.view) { const k = p.x.toFixed(4) + ";" + p.y.toFixed(4); if (!p.out && !seen.has(k)) { seen.add(k); P.push({ x: p.x, y: p.y, z: p.z }); } }
+  if (P.length < 3) throw new Error("Need at least 3 probe points.");
+  const g = m.raster, bucket = new Map(), edgeCount = new Map();
+  const T = delaunay(P).map(([a, b, c]) => {
+    const A = P[a], B = P[b], C = P[c], den = (B.y - C.y) * (A.x - C.x) + (C.x - B.x) * (A.y - C.y);
+    return { A, B, C, den };
+  }).filter(t => Math.abs(t.den) > 1e-12);
+  for (const t of T) {
+    const { A, B, C } = t;
+    for (let i = Math.floor(Math.min(A.x, B.x, C.x) / g); i <= Math.floor(Math.max(A.x, B.x, C.x) / g); i++)
+      for (let j = Math.floor(Math.min(A.y, B.y, C.y) / g); j <= Math.floor(Math.max(A.y, B.y, C.y) / g); j++) {
+        const k = i + "," + j; if (!bucket.has(k)) bucket.set(k, []); bucket.get(k).push(t);
+      }
+    for (const [u, v] of [[A, B], [B, C], [C, A]]) {
+      const k = [u.x, u.y, v.x, v.y].join(), r = [v.x, v.y, u.x, u.y].join(), key = edgeCount.has(r) ? r : k;
+      edgeCount.set(key, { u, v, n: (edgeCount.get(key)?.n || 0) + 1 });
+    }
+  }
+  const hull = [...edgeCount.values()].filter(e => e.n === 1);
+  const h = (x, y) => {
+    for (const t of bucket.get(Math.floor(x / g) + "," + Math.floor(y / g)) || []) {
+      const { A, B, C, den } = t;
+      const l1 = ((B.y - C.y) * (x - C.x) + (C.x - B.x) * (y - C.y)) / den;
+      const l2 = ((C.y - A.y) * (x - C.x) + (A.x - C.x) * (y - C.y)) / den, l3 = 1 - l1 - l2;
+      if (l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9) return { z: l1 * A.z + l2 * B.z + l3 * C.z, inside: true };
+    }
+    let best = null, bd = Infinity;
+    for (const { u, v } of hull) {
+      const ex = v.x - u.x, ey = v.y - u.y, L2 = ex * ex + ey * ey;
+      const s = L2 ? Math.min(1, Math.max(0, ((x - u.x) * ex + (y - u.y) * ey) / L2)) : 0;
+      const d2 = (u.x + s * ex - x) ** 2 + (u.y + s * ey - y) ** 2;
+      if (d2 < bd) { bd = d2; best = u.z + s * (v.z - u.z); }
+    }
+    return { z: best, inside: false };
+  };
+  return m.surf = { h, n: P.length, tris: T.length };
+}
+
+const ALLOWED_G = new Set([0, 1, 2, 3, 4, 17, 21, 40, 49, 54, 64, 90, 94]);
+const num = v => String(+v.toFixed(3));
+
+const SAG = 0.005;   // max chord error when an arc has to become G01 pieces, mm
+
+// Keep the fewest samples such that straight pieces between them stay within SAG in XY
+// and within tol in Z (Douglas-Peucker on both errors).
+function simplify(P, tol) {
+  const keep = new Uint8Array(P.length); keep[0] = keep[P.length - 1] = 1;
+  const stack = [[0, P.length - 1]];
+  while (stack.length) {
+    const [i, k] = stack.pop(), A = P[i], B = P[k];
+    const ex = B.x - A.x, ey = B.y - A.y, L2 = ex * ex + ey * ey, span = B.s - A.s;
+    let worst = 1, at = -1;
+    for (let m = i + 1; m < k; m++) {
+      const p = P[m];
+      const u = L2 ? Math.min(1, Math.max(0, ((p.x - A.x) * ex + (p.y - A.y) * ey) / L2)) : 0;
+      const dxy = Math.hypot(A.x + u * ex - p.x, A.y + u * ey - p.y);
+      const zi = A.z + (B.z - A.z) * (span ? (p.s - A.s) / span : 0);
+      const e = Math.max(dxy / SAG, Math.abs(p.z - zi) / tol);
+      if (e > worst) { worst = e; at = m; }
+    }
+    if (at >= 0) { keep[at] = 1; stack.push([i, at], [at, k]); }
+  }
+  return P.filter((_, i) => keep[i]);
+}
+
+function levelGcode(text, { tol, refX, refY }) {
+  const surf = getSurface(), ref = surf.h(refX, refY).z;
+  const ds = Math.min(0.2, S.map.raster / 10);           // sampling step along a move, mm
+  const nl = text.includes("\r\n") ? "\r\n" : "\n";
+  const out = [], st = { lo: Infinity, hi: -Infinity, outside: 0, samples: 0, kept: 0, changed: 0 };
+  let x = null, y = null, z = null, zc = null, mode = null, headerDone = false;   // z: programmed, zc: what the machine is at
+  const header = [
+    `(levelmap: Z corrected with height map ${S.map.name || "csv"}${S.map.meta.exported ? " exported " + S.map.meta.exported : ""})`,
+    `(levelmap: ${surf.n} probe points, Z0 touched off at X${num(refX)} Y${num(refY)}, map there ${num(ref)} mm, Z tolerance ${num(tol)} mm)`,
+    `(levelmap: run with Wegstr auto-level OFF)`
+  ];
+  const skipped = S.map.view.filter(p => p.out);
+  if (skipped.length) header.splice(2, 0, `(levelmap: ${skipped.length} outlier point${skipped.length > 1 ? "s" : ""} ignored: ` +
+    skipped.map(p => `X${num(p.x)} Y${num(p.y)} ${p.dev > 0 ? "+" : ""}${num(p.dev)}`).join(", ") + ")");
+  const lines = text.split(/\r?\n/);
+  lines.forEach((raw, ln) => {
+    const code = raw.replace(/\([^)]*\)/g, "").replace(/;.*/, "").toUpperCase().trim();
+    if (!headerDone && code) { out.push(...header); headerDone = true; }
+    const where = `line ${ln + 1}: ${raw.trim()}`;
+    const w = {}, extra = [];
+    let gMotion = null;
+    for (const mm of code.matchAll(/([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))/g)) {
+      const L = mm[1], v = parseFloat(mm[2]);
+      if (L === "G") {
+        if (!ALLOWED_G.has(v)) throw new Error(`unsupported G${v} (${where})`);
+        if (v <= 3) gMotion = v;
+      } else if ("XYZIJ".includes(L)) w[L] = v;
+      else if (L === "R" || L === "K") throw new Error(`unsupported ${L} word (${where})`);
+      else if (L !== "N") extra.push(mm[0].replace(/\s+/g, ""));
+    }
+    if (gMotion !== null) mode = gMotion;
+    if (!("X" in w || "Y" in w || "Z" in w)) { out.push(raw); return; }
+    if (mode === null) throw new Error(`move before any G0/G1 (${where})`);
+    const nx = "X" in w ? w.X : x, ny = "Y" in w ? w.Y : y, nz = "Z" in w ? w.Z : z;
+    const arc = mode === 2 || mode === 3;
+    if (arc && "Z" in w && w.Z !== z) throw new Error(`helical arc (${where})`);
+    const low = (z !== null && z <= 1e-6) || (nz !== null && nz <= 1e-6);
+    const verbatim = () => out.push(gMotion === null ? `G0${mode} ${raw.trim()}` : raw);   // keep the motion mode explicit
+    if (!low) {
+      verbatim();
+      x = nx; y = ny; z = nz; if ("Z" in w) zc = nz; return;
+    }
+    if (nx === null || ny === null) throw new Error(`cutting move before X/Y is known (${where})`);
+    // Samples along the move: s = path length, pz = programmed z, z = wanted z on the surface.
+    // The first sample is where the machine really is (its z may already differ by up to tol).
+    const sx0 = x === null ? nx : x, sy0 = y === null ? ny : y, sz0 = z === null ? nz : z;
+    const P = [{ x: sx0, y: sy0, z: zc === null ? sz0 : zc, s: 0 }];
+    const add = (px, py, pz, s) => {
+      if (pz > 1e-6) { P.push({ x: px, y: py, z: pz, s }); return; }   // above Z0 (e.g. the retract): unchanged
+      const q = surf.h(px, py), dz = q.z - ref;
+      if (!q.inside) st.outside++;
+      st.lo = Math.min(st.lo, dz); st.hi = Math.max(st.hi, dz); st.samples++;
+      P.push({ x: px, y: py, z: pz + dz, s });
+    };
+    if (arc) {
+      const cx = sx0 + (w.I || 0), cy = sy0 + (w.J || 0), r = Math.hypot(sx0 - cx, sy0 - cy), a0 = Math.atan2(sy0 - cy, sx0 - cx);
+      let d = Math.atan2(ny - cy, nx - cx) - a0;
+      if (mode === 3 && d <= 1e-12) d += 2 * Math.PI;
+      if (mode === 2 && d >= -1e-12) d -= 2 * Math.PI;
+      const n = Math.max(4, Math.ceil(Math.abs(d) * r / ds), Math.ceil(Math.abs(d) / (Math.PI / 36)));
+      for (let s = 1; s <= n; s++) {
+        const a = a0 + d * s / n;
+        if (s === n) add(nx, ny, nz, Math.abs(d) * r); else add(cx + r * Math.cos(a), cy + r * Math.sin(a), nz, Math.abs(d) * r * s / n);
+      }
+    } else {
+      const len = Math.hypot(nx - sx0, ny - sy0), n = Math.max(1, Math.ceil(len / ds));
+      for (let s = 1; s <= n; s++) add(sx0 + (nx - sx0) * s / n, sy0 + (ny - sy0) * s / n, sz0 + (nz - sz0) * s / n, len * s / n);
+    }
+    x = nx; y = ny; z = nz;
+    // A move without a Z word runs at the machine's current z. If the surface under it stays
+    // within tol of that, leave the line exactly as it was (arcs stay arcs).
+    if (!("Z" in w) && zc !== null && P.every(p => Math.abs(p.z - zc) <= tol)) { verbatim(); st.kept++; return; }
+    const g = mode === 0 ? "G00" : "G01";
+    let px = sx0, py = sy0, first = true;
+    for (const p of simplify(P, tol).slice(1)) {
+      const X = num(p.x), Y = num(p.y), Z = num(p.z);
+      let l = g;
+      if (X !== num(px) || Y !== num(py)) l += ` X${X} Y${Y}`;
+      if (Z !== num(zc)) l += ` Z${Z}`;
+      if (first && extra.length) l += " " + extra.join(" ");
+      if (l !== g) out.push(l);
+      px = p.x; py = p.y; zc = p.z; first = false;
+    }
+    st.changed++;
+  });
+  if (!st.changed && !st.kept) throw new Error("no moves at or below Z0 to correct");
+  return { text: out.join(nl) + nl, inLines: lines.length, outLines: out.length, ref, ...st };
+}
+
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+const leveledName = n => n.replace(/(\.[^.]*)?$/, m => "_leveled" + m);
+
+// ------------------------------------------------------------------ depth test
+
+function depthTestOpts() {
+  const v = id => +$(id).value;
+  const pos = $("dtPos").value.split(";").map(s => s.split(",").map(Number)).filter(p => p.length === 2 && p.every(isFinite));
+  if (!pos.length) throw new Error("Enter at least one ladder position as X,Y.");
+  const o = { z0: v("dtZ0") || 0, step: v("dtStep"), n: Math.round(v("dtN")), len: v("dtLen"), pitch: v("dtPitch"),
+    safe: v("dtSafe"), feed: v("dtFeed"), plunge: v("dtPlunge"), rpm: v("dtRpm") || 0, angle: v("dtAngle") || 0, tip: v("dtTip") || 0, pos };
+  if (!(o.step > 0 && o.n >= 1 && o.len > 0 && o.pitch > 0 && o.feed > 0 && o.plunge > 0)) throw new Error("Step, lines, length, spacing and feeds must be positive.");
+  if (!(o.safe > 0)) throw new Error("Safe Z must be above 0.");
+  if (o.z0 > 1e-9) throw new Error("First Z must be 0 or below.");
+  return o;
+}
+
+const vWidth = (o, depth) => o.tip + 2 * Math.max(0, depth) * Math.tan(o.angle / 2 * Math.PI / 180);
+
+function depthTestGcode(o) {
+  const L = [
+    "(depth test: " + o.n + " lines " + num(o.len) + " mm long, Z " + num(o.z0) + " to " + num(o.z0 - (o.n - 1) * o.step) + " in steps of " + num(o.step) + " mm)",
+    "(lines get deeper in +Y, spacing " + num(o.pitch) + " mm; ladders at " + o.pos.map(p => "X" + num(p[0]) + " Y" + num(p[1])).join(", ") + ")",
+    "G21", "G90", "G00 Z" + num(o.safe)
+  ];
+  if (o.rpm) L.push("S" + Math.round(o.rpm) + " M03");
+  L.push("G01 F" + num(o.feed));
+  for (const [x0, y0] of o.pos) {
+    L.push("(ladder at X" + num(x0) + " Y" + num(y0) + ")");
+    for (let i = 0; i < o.n; i++) {
+      const y = y0 + i * o.pitch, z = o.z0 - i * o.step;
+      L.push("G00 X" + num(x0) + " Y" + num(y), "G01 Z" + num(z) + " F" + num(o.plunge), "G01 X" + num(x0 + o.len) + " F" + num(o.feed), "G00 Z" + num(o.safe));
+    }
+  }
+  if (o.rpm) L.push("M05");
+  L.push("M30");
+  return L.join("\r\n") + "\r\n";
+}
+
+function depthTestInfo(o) {
+  const rows = [];
+  for (let i = 0; i < o.n; i++) {
+    const z = o.z0 - i * o.step;
+    rows.push(`<tr><td>line ${i + 1}</td><td>Z ${fmt(z)}</td><td>${!o.angle ? "" : z >= -1e-9 ? "just touches" : "≈ " + vWidth(o, -z).toFixed(3) + " mm wide"}</td></tr>`);
+  }
+  $("dtInfo").innerHTML = (o.angle ? `Expected width for a ${o.angle}° V-bit with ${o.tip} mm tip, if Z0 is exactly the surface. The first line that just scratches tells you where the surface really is.` : "") +
+    `<table>${rows.join("")}</table>`;
+}
+
+function depthTest(action) {
+  try {
+    const o = depthTestOpts(), text = depthTestGcode(o);
+    depthTestInfo(o);
+    if (action === "save") download("depth_test.nc", text);
+    else { addJob("depth_test.nc", text); S.heat = null; updateStats(); if (!S.moved) fit(); else draw(); }
+  } catch (e) { $("dtInfo").innerHTML = `<span class=demo>${e.message}</span>`; }
+}
+
+function dtCorners() {
+  const br = boardRect();
+  let b = br ? [br.x0, br.y0, br.x1, br.y1] : null;
+  if (!b && S.map) { const xs = S.map.view.map(p => p.x), ys = S.map.view.map(p => p.y); b = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+  if (!b) { $("dtInfo").innerHTML = `<span class=demo>Load a job or a map first.</span>`; return; }
+  const w = +$("dtLen").value || 3, h = ((+$("dtN").value || 1) - 1) * (+$("dtPitch").value || 1), m = 2;
+  const xs = [b[0] + m, (b[0] + b[2] - w) / 2, b[2] - m - w], ys = [b[1] + m, (b[1] + b[3] - h) / 2, b[3] - m - h];
+  const P = [[xs[0], ys[0]], [xs[2], ys[0]], [xs[1], ys[1]], [xs[0], ys[2]], [xs[2], ys[2]]];
+  $("dtPos").value = P.map(p => p.map(v => +v.toFixed(1)).join(",")).join("; ");
+}
+let expKey = "";
+
+function renderExports() {
+  const m = S.map, key = (m ? (m.demo ? "demo" : "map") : "none") + "|" + S.jobs.map(j => j.name).join("|");
+  if (key === expKey) return;
+  expKey = key;
+  const box = $("exports"); box.innerHTML = "";
+  const note = t => { const p = document.createElement("p"); p.className = "small"; p.textContent = t; box.appendChild(p); };
+  if (!m || !S.jobs.length) return note("Load a height map and G-code jobs.");
+  if (m.demo) return note("Not available for the synthetic demo map.");
+  for (const j of S.jobs) {
+    const row = document.createElement("div"), b = document.createElement("button"), res = document.createElement("div");
+    row.className = "exp"; b.className = "plain"; b.textContent = "⤓ " + leveledName(j.name); res.className = "small";
+    b.onclick = () => {
+      try {
+        const cur = S.jobs.find(x => x.name === j.name) || j;   // a job re-added under the same name
+        const r = levelGcode(cur.text, { tol: Math.max(1, +$("zTol").value || 5) / 1000, refX: +$("refX").value || 0, refY: +$("refY").value || 0 });
+        download(leveledName(j.name), r.text);
+        res.className = "small";
+        res.textContent = `${r.inLines} → ${r.outLines} lines · ${r.changed} moves rewritten, ${r.kept} unchanged · Z shift ${fmt(r.lo)} … ${fmt(r.hi)} mm` +
+          (r.outside ? ` · ${Math.round(100 * r.outside / r.samples)} % of the path is outside the probed area (edge value used)` : "");
+      } catch (e) { res.className = "small demo"; res.textContent = j.name + ": " + e.message; }
+    };
+    row.append(b, res); box.appendChild(row);
+  }
+}
+
+// ------------------------------------------------------------------ colour
+
+const STOPS = [[43,92,158],[143,180,217],[240,238,231],[232,161,122],[184,67,47]];
+function ramp(t) {
+  t = Math.min(1, Math.max(0, t)) * (STOPS.length - 1);
+  const i = Math.min(STOPS.length - 2, Math.floor(t)), f = t - i, a = STOPS[i], b = STOPS[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+const tOf = v => (v - S.map.lo) / (S.map.hi - S.map.lo);
+const css = c => `rgb(${c[0]|0},${c[1]|0},${c[2]|0})`;
+
+// Toolpath colour by cut depth (viridis, kept apart from the blue-white-red map ramp).
+const DSTOPS = [[68,1,84],[59,82,139],[33,145,140],[94,201,98],[253,231,37]], DBINS = 32;
+function depthColor(t) {
+  t = Math.min(1, Math.max(0, t)) * (DSTOPS.length - 1);
+  const i = Math.min(DSTOPS.length - 2, Math.floor(t)), f = t - i, a = DSTOPS[i], b = DSTOPS[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+// depth = −Z (mm below Z0); the range spans all visible jobs, or null when colouring is off
+function depthRange() {
+  if ($("lineCol").value !== "depth") return null;
+  const on = S.jobs.filter(j => j.on && j.cutZ.length);
+  if (!on.length) return null;
+  return { lo: Math.min(...on.map(j => -j.zHi)), hi: Math.max(...on.map(j => -j.zLo)) };
+}
+const depthBin = (d, dr) => dr.hi - dr.lo < 1e-4 ? DBINS >> 1 : Math.min(DBINS - 1, Math.floor((d - dr.lo) / (dr.hi - dr.lo) * DBINS));
+function depthPaths(j, dr) {
+  const key = dr.lo + ";" + dr.hi;
+  if (j.dpKey === key) return j.dp;
+  const p = [];
+  for (let q = 0, k = 0; q < j.cut.length; q += 4, k++) {
+    const b = depthBin(-j.cutZ[k], dr);
+    (p[b] ||= new Path2D()).moveTo(j.cut[q], j.cut[q + 1]); p[b].lineTo(j.cut[q + 2], j.cut[q + 3]);
+  }
+  j.dpKey = key; j.dp = p;
+  return p;
+}
+function depthLegend() {
+  const dr = depthRange(), el = $("lineLeg");
+  el.hidden = !dr;
+  if (!dr) return;
+  const sw = d => css(depthColor(dr.hi - dr.lo < 1e-4 ? 0.5 : (depthBin(d, dr) + 0.5) / DBINS));
+  // few distinct depths (a normal CAM job): list them; otherwise (leveled file) a colour bar
+  const all = new Map();
+  for (const j of S.jobs) if (j.on) for (const [d, n] of j.depths) all.set(d, (all.get(d) || 0) + n);
+  if (all.size && all.size <= 8) {
+    el.innerHTML = [...all].sort((a, b) => a[0] - b[0]).map(([d, n]) =>
+      `<div class=legrow><span><i class=sw style="background:${sw(d)}"></i>${fmt(d)} mm deep</span><span>${n} segs</span></div>`).join("");
+  } else {
+    el.innerHTML = `<div class="legend" style="background:linear-gradient(90deg,${DSTOPS.map(css).join(",")})"></div>
+      <div class=legrow><span>${fmt(dr.lo)} mm</span><span>cut depth</span><span>${fmt(dr.hi)} mm</span></div>`;
+  }
+}
+
+function updateLegend() {
+  $("legend").style.background = `linear-gradient(90deg,${STOPS.map(css).join(",")})`;
+  const m = S.map;
+  $("lgLo").textContent = m ? fmt(m.lo) + " mm" : "low";
+  $("lgMid").textContent = m ? fmt((m.lo + m.hi) / 2) : "";
+  $("lgHi").textContent = m ? fmt(m.hi) + " mm" : "high";
+}
+const fmt = (v, d = 3) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(d);
+
+// ------------------------------------------------------------------ view
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+
+function worldBB() {
+  const bb = [Infinity, Infinity, -Infinity, -Infinity];
+  const g = (x, y) => { bb[0] = Math.min(bb[0], x); bb[1] = Math.min(bb[1], y); bb[2] = Math.max(bb[2], x); bb[3] = Math.max(bb[3], y); };
+  for (const j of S.jobs) if (j.on && isFinite(j.bb[0])) { g(j.bb[0], j.bb[1]); g(j.bb[2], j.bb[3]); }
+  if (S.map) for (const p of S.map.view) g(p.x, p.y);
+  if (!isFinite(bb[0])) return null;
+  const pad = S.map ? Math.max(2, S.map.raster * 0.75) : 2;
+  return [bb[0] - pad, bb[1] - pad, bb[2] + pad, bb[3] + pad];
+}
+
+function fit() {
+  const bb = worldBB(); if (!bb || W < 10 || H < 10) return;
+  S.moved = false;
+  const m = 28, bw = bb[2] - bb[0], bh = bb[3] - bb[1];
+  const s = Math.min((W - 2 * m) / bw, (H - 2 * m) / bh);
+  S.view = { s, tx: (W - bw * s) / 2 - bb[0] * s, ty: (H + bh * s) / 2 + bb[1] * s };
+  draw();
+}
+const sx = x => S.view.tx + x * S.view.s, sy = y => S.view.ty - y * S.view.s;
+const wx = px => (px - S.view.tx) / S.view.s, wy = py => (S.view.ty - py) / S.view.s;
+
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect(); W = r.width; H = r.height;
+  cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+  if (!S.view || !S.moved) fit(); else draw();
+}
+
+// Smooth heat image, in world space, recomputed only when the map changes.
+function heatImage() {
+  if (S.heat) return S.heat;
+  const bb = worldBB(), m = S.map, n = 320;
+  const bw = bb[2] - bb[0], bh = bb[3] - bb[1], step = Math.max(bw, bh) / n;
+  const iw = Math.ceil(bw / step), ih = Math.ceil(bh / step);
+  const off = document.createElement("canvas"); off.width = iw; off.height = ih;
+  const oc = off.getContext("2d"), img = oc.createImageData(iw, ih);
+  const reach = m.raster * 1.5;
+  for (let py = 0; py < ih; py++) for (let px = 0; px < iw; px++) {
+    const q = valueAt(bb[0] + (px + 0.5) * step, bb[3] - (py + 0.5) * step);
+    const o = (py * iw + px) * 4, c = ramp(tOf(q.v));
+    img.data[o] = c[0]; img.data[o + 1] = c[1]; img.data[o + 2] = c[2];
+    img.data[o + 3] = q.d <= reach ? 235 : Math.max(0, 235 * (1 - (q.d - reach) / reach));
+  }
+  oc.putImageData(img, 0, 0);
+  return S.heat = { off, x0: bb[0], y1: bb[3], w: iw * step, h: ih * step };
+}
+
+function draw() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  $("empty").hidden = !!(S.map || S.jobs.length);
+  if (!S.view) return;
+  const m = S.map, s = S.view.s;
+
+  if (m && S.mode === "smooth") {
+    const h = heatImage();
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(h.off, sx(h.x0), sy(h.y1), h.w * s, h.h * s);
+  } else if (m && S.mode === "cells" && m.cells) {
+    const c = m.cells;
+    for (const p of m.view) {
+      ctx.fillStyle = css(ramp(tOf(p.v)));
+      ctx.fillRect(sx(c.ox + p.i * c.r), sy(c.oy - p.j * c.r), c.r * s + 0.5, c.r * s + 0.5);
+    }
+    ctx.strokeStyle = "rgba(0,0,0,.18)"; ctx.lineWidth = 1;
+    for (const p of m.view) ctx.strokeRect(sx(c.ox + p.i * c.r) + .5, sy(c.oy - p.j * c.r) + .5, c.r * s, c.r * s);
+  }
+
+  // toolpaths: white halo then dark line, readable over any map colour
+  ctx.save();
+  ctx.setTransform(DPR * s, 0, 0, -DPR * s, DPR * S.view.tx, DPR * S.view.ty);
+  ctx.lineCap = ctx.lineJoin = "round";
+  const dr = depthRange();
+  for (const j of S.jobs) {
+    if (!j.on) continue;
+    if ($("rapids").checked) {
+      ctx.setLineDash([3 / s, 3 / s]); ctx.strokeStyle = "rgba(90,90,90,.55)"; ctx.lineWidth = 1 / s; ctx.stroke(j.airPath);
+      ctx.setLineDash([]);
+    }
+    if (dr) continue;
+    ctx.strokeStyle = "rgba(255,255,255,.75)"; ctx.lineWidth = 3 / s; ctx.stroke(j.cutPath);
+    ctx.strokeStyle = "rgba(15,15,15,.9)";     ctx.lineWidth = 1.1 / s; ctx.stroke(j.cutPath);
+  }
+  if (dr) {   // coloured by depth: shallow first, so the deepest cuts end up on top
+    const paths = S.jobs.filter(j => j.on).map(j => depthPaths(j, dr));
+    for (let b = 0; b < DBINS; b++) {
+      const c = depthColor((b + 0.5) / DBINS), dark = c[0] * .3 + c[1] * .59 + c[2] * .11 > 140;
+      for (const p of paths) {
+        if (!p[b]) continue;
+        ctx.strokeStyle = dark ? "rgba(20,20,20,.7)" : "rgba(255,255,255,.8)"; ctx.lineWidth = 3.2 / s; ctx.stroke(p[b]);
+        ctx.strokeStyle = css(c); ctx.lineWidth = 1.6 / s; ctx.stroke(p[b]);
+      }
+    }
+  }
+  ctx.restore();
+
+  const br = $("dims").checked && boardRect();
+  if (br) {
+    const X0 = sx(br.x0), X1 = sx(br.x1), Y0 = sy(br.y0), Y1 = sy(br.y1);
+    const col = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#2f6fb0";
+    ctx.save();
+    ctx.setLineDash([6, 4]); ctx.lineWidth = 1.5; ctx.strokeStyle = col;
+    ctx.strokeRect(X0, Y1, X1 - X0, Y0 - Y1);
+    ctx.setLineDash([]);
+    ctx.font = "600 12px system-ui,sans-serif"; ctx.textBaseline = "bottom"; ctx.textAlign = "center";
+    const label = (t, x, y) => { ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.strokeText(t, x, y); ctx.fillStyle = col; ctx.fillText(t, x, y); };
+    label(`${(br.x1 - br.x0).toFixed(2)} mm`, (X0 + X1) / 2, Y1 - 4);
+    ctx.save(); ctx.translate(X0 - 4, (Y0 + Y1) / 2); ctx.rotate(-Math.PI / 2);
+    label(`${(br.y1 - br.y0).toFixed(2)} mm`, 0, 0);
+    ctx.restore(); ctx.restore();
+  }
+
+  if (m && !m.demo && S.jobs.length) {   // where Z0 is touched off for the leveled G-code
+    const X = sx(+$("refX").value || 0), Y = sy(+$("refY").value || 0);
+    ctx.save(); ctx.lineWidth = 2; ctx.strokeStyle = "#111";
+    ctx.beginPath(); ctx.moveTo(X - 9, Y); ctx.lineTo(X + 9, Y); ctx.moveTo(X, Y - 9); ctx.lineTo(X, Y + 9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(X, Y, 5, 0, 7); ctx.stroke();
+    ctx.font = "600 11px system-ui,sans-serif"; ctx.textAlign = "left"; ctx.textBaseline = "top";
+    ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.strokeText("Z0", X + 7, Y + 4); ctx.fillStyle = "#111"; ctx.fillText("Z0", X + 7, Y + 4);
+    ctx.restore();
+  }
+
+  const jumps = m && $("jumpOn").checked ? m.jumps : [];
+  if (jumps.length) {
+    ctx.lineCap = "round";
+    for (const [w, col] of [[6, "rgba(255,255,255,.85)"], [3, "#d0219a"]]) {
+      ctx.lineWidth = w; ctx.strokeStyle = col; ctx.beginPath();
+      for (const { p, q } of jumps) { ctx.moveTo(sx(p.x), sy(p.y)); ctx.lineTo(sx(q.x), sy(q.y)); }
+      ctx.stroke();
+    }
+    ctx.font = "600 11px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    if (m.raster * s > 38) for (const { p, q, dz } of jumps) {
+      const t = Math.round(Math.abs(dz) * 1000) + " µm", X = (sx(p.x) + sx(q.x)) / 2, Y = (sy(p.y) + sy(q.y)) / 2;
+      ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.strokeText(t, X, Y);
+      ctx.fillStyle = "#d0219a"; ctx.fillText(t, X, Y);
+    }
+  }
+
+  if (m) {
+    const flagged = new Set(jumps.flatMap(J => [J.p, J.q]));
+    const lbl = $("labels").checked && m.raster * s > 38;
+    ctx.font = "11px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "bottom";
+    for (const p of m.view) {
+      const X = sx(p.x), Y = sy(p.y);
+      ctx.beginPath(); ctx.arc(X, Y, 3, 0, 7);
+      ctx.fillStyle = css(ramp(tOf(p.v))); ctx.fill();
+      ctx.lineWidth = 1.2; ctx.strokeStyle = "#111"; ctx.stroke();
+      if (p.z === 0 && p === m.view[m.ref]) { ctx.beginPath(); ctx.arc(X, Y, 6.5, 0, 7); ctx.stroke(); }
+      if (flagged.has(p)) { ctx.beginPath(); ctx.arc(X, Y, 7, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = "#d0219a"; ctx.stroke(); }
+      if (p.dev !== undefined) {   // outlier: a cross, solid when ignored, dashed when only flagged
+        ctx.save(); ctx.lineWidth = 2.5; ctx.strokeStyle = "#e07000"; if (!p.out) ctx.setLineDash([2, 2]);
+        ctx.beginPath(); ctx.moveTo(X - 8, Y - 8); ctx.lineTo(X + 8, Y + 8); ctx.moveTo(X + 8, Y - 8); ctx.lineTo(X - 8, Y + 8); ctx.stroke();
+        ctx.restore();
+      }
+      if (lbl) {
+        const t = fmt(p.v);
+        ctx.lineWidth = 3; ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.strokeText(t, X, Y - 5);
+        ctx.fillStyle = "#111"; ctx.fillText(t, X, Y - 5);
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ stats
+
+function updateStats() {
+  const m = S.map, rows = [];
+  if (m) {
+    if (m.demo) rows.push(["<span class=demo>Synthetic demo data</span>", ""]);
+    const is = m.pts.map(p => p.i).filter(isFinite), js = m.pts.map(p => p.j).filter(isFinite);
+    rows.push(["Probe points", m.pts.length]);
+    if (is.length) {
+      const ni = Math.max(...is) - Math.min(...is) + 1, nj = Math.max(...js) - Math.min(...js) + 1;
+      rows.push(["Cell grid", `${ni} × ${nj} (${ni * nj - m.pts.length} unprobed)`]);
+    }
+    rows.push(["Raster", m.raster + " mm" + (m.meta.raster_mm && Math.abs(m.meta.raster_mm - m.raster) > 1e-6 ? ` (file: ${m.meta.raster_mm})` : "")]);
+    const zs = m.pts.map(p => p.z);
+    rows.push(["Raw offset range", `${fmt(Math.min(...zs))} … ${fmt(Math.max(...zs))} mm`]);
+    if (m.plane) {
+      rows.push(["Tilt X", fmt(m.plane.b * 100, 3) + " mm / 100 mm"]);
+      rows.push(["Tilt Y", fmt(m.plane.c * 100, 3) + " mm / 100 mm"]);
+      const res = m.view.filter(p => !p.out).map(p => p.z - (m.plane.a + m.plane.b * (p.x - (+$("dx").value || 0)) + m.plane.c * (p.y - (+$("dy").value || 0))));
+      rows.push(["Warp after plane", (Math.max(...res) - Math.min(...res)).toFixed(3) + " mm p-p"]);
+    }
+    let worst = 0;
+    if (m.cells) for (const p of m.view) for (const [di, dj] of [[1, 0], [0, 1]]) {
+      const q = m.cells.byKey.get((p.i + di) + ";" + (p.j + dj)); if (q) worst = Math.max(worst, Math.abs(q.z - p.z));
+    }
+    if (m.cells) {
+      rows.push(["Worst cell step", worst.toFixed(3) + " mm"]);
+      const n = m.jumps.length;
+      rows.push([`Jumps over ${+$("jumpTh").value || 50} µm`, n ? `<span class=flag>${n}</span>` : "none"]);
+      const ol = m.view.filter(p => p.dev !== undefined).sort((a, b) => Math.abs(b.dev) - Math.abs(a.dev));
+      rows.push([`Outliers over ${+$("outTh").value || 100} µm` + (ol.length && !$("outOn").checked ? " (not ignored)" : ""),
+        ol.length ? `<span class=flag>${ol.length}</span>` + ol.slice(0, 6).map(p =>
+          `<br><span class=small>X ${fmt(p.x, 1)} Y ${fmt(p.y, 1)}: ${p.dev > 0 ? "+" : ""}${fmt(p.dev)}</span>`).join("") +
+          (ol.length > 6 ? `<br><span class=small>+ ${ol.length - 6} more</span>` : "") : "none"]);
+      rows.push(["Cell origin (est.)", `X ${fmt(m.cells.ox, 2)} Y ${fmt(m.cells.oy, 2)}` + (m.cells.consistent ? "" : " <span class=demo>inconsistent</span>")]);
+    }
+  }
+  const br = boardRect();
+  if (br) {
+    const t = br.kind === "cutout" ? `Board (${br.job.dia ? "cutout − " + br.job.dia + " mm tool" : "cutout path"})` : "Toolpath extent";
+    rows.push([t, `<b>${(br.x1 - br.x0).toFixed(2)} × ${(br.y1 - br.y0).toFixed(2)} mm</b>`]);
+    rows.push(["&nbsp;&nbsp;from / to", `X ${fmt(br.x0, 2)} … ${fmt(br.x1, 2)}<br>Y ${fmt(br.y0, 2)} … ${fmt(br.y1, 2)}`]);
+  }
+  if (m) {
+    // raw offsets of the probes on the board (all probes when there is no board outline)
+    const on = (br ? m.view.filter(p => p.x >= br.x0 && p.x <= br.x1 && p.y >= br.y0 && p.y <= br.y1) : m.view).filter(p => !p.out);
+    if (on.length) {
+      const hi = on.reduce((a, p) => p.z > a.z ? p : a), lo = on.reduce((a, p) => p.z < a.z ? p : a);
+      const at = p => ` <span class=small>at X ${fmt(p.x, 1)} Y ${fmt(p.y, 1)}</span>`;
+      const tag = br ? ` <span class=small>(${on.length} probes on board)</span>` : "";
+      rows.push(["Max Z", `<b>${fmt(hi.z)} mm</b>` + at(hi)]);
+      rows.push(["Min Z", `<b>${fmt(lo.z)} mm</b>` + at(lo)]);
+      rows.push(["&nbsp;&nbsp;max − min", `<b>${(hi.z - lo.z).toFixed(3)} mm</b>` + tag]);
+    }
+  }
+  if (m) {
+    const xs = m.view.map(p => p.x), ys = m.view.map(p => p.y);
+    rows.push(["Probed area", `${(Math.max(...xs) - Math.min(...xs)).toFixed(1)} × ${(Math.max(...ys) - Math.min(...ys)).toFixed(1)} mm`]);
+  }
+  for (const j of S.jobs) rows.push([j.name, `${(j.cut.length / 4) | 0} cut segs` +
+    (j.cutZ.length ? `<br><span class=small>${j.zHi - j.zLo > 5e-4 ? fmt(-j.zHi) + " … " + fmt(-j.zLo) : fmt(-j.zLo)} mm deep</span>` : "")]);
+  renderExports();
+  depthLegend();
+  timeEstimate();
+  $("stats").innerHTML = rows.length ? rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("") : `<tr><td colspan=2 class=small>No map loaded.</td></tr>`;
+}
+
+// ------------------------------------------------------------------ time estimate
+
+const hms = min => { const s = Math.round(min * 60), h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0;
+  return h ? `${h} h ${String(m).padStart(2, "0")} min` : m ? `${m} min ${String(s % 60).padStart(2, "0")} s` : `${s % 60} s`; };
+function timeEstimate() {
+  const rapid = +$("tRapid").value, over = (+$("tOver").value || 100) / 100, fac = +$("tFactor").value || 1;
+  const jobs = S.jobs.filter(j => j.on);
+  if (!jobs.length || !(rapid > 0)) { $("timeInfo").innerHTML = jobs.length ? "Set the rapid speed." : "Load G-code to estimate."; return; }
+  let total = 0, pauses = 0, noFeed = 0;
+  const rows = jobs.map(j => {
+    const t = j.time, cut = t.feedMin / over * fac, air = t.rapidLen / rapid * fac;
+    total += cut + air; pauses += t.pauses; noFeed += t.noFeed;
+    return `<tr><td>${j.name}<br><span class=small>${(t.feedLen / 1000).toFixed(2)} m at feed · ${(t.rapidLen / 1000).toFixed(2)} m rapid</span></td>` +
+      `<td><b>${hms(cut + air)}</b><br><span class=small>${hms(cut)} + ${hms(air)}</span></td></tr>`;
+  });
+  if (jobs.length > 1) rows.push(`<tr><td><b>All visible jobs</b></td><td><b>${hms(total)}</b></td></tr>`);
+  const notes = [];
+  if (pauses) notes.push(`${pauses} tool change / pause stop${pauses > 1 ? "s" : ""} (M00/M01/M06) not included.`);
+  if (noFeed > 0.01) notes.push(`<span class=demo>${noFeed.toFixed(1)} mm of feed moves have no F and are not counted.</span>`);
+  $("timeInfo").innerHTML = `<table>${rows.join("")}</table>` + notes.map(n => `<p class=small>${n}</p>`).join("");
+  timeLeft();
+}
+// time left from a given line of the running job, plus the visible jobs listed after it
+function timeLeft() {
+  const rapid = +$("tRapid").value, over = (+$("tOver").value || 100) / 100, fac = +$("tFactor").value || 1;
+  const jobs = S.jobs.filter(j => j.on), sel = $("tJob"), keep = sel.value;
+  sel.innerHTML = jobs.map(j => `<option>${j.name}</option>`).join("");
+  if (jobs.some(j => j.name === keep)) sel.value = keep;
+  const i = jobs.findIndex(j => j.name === sel.value), line = Math.round(+$("tLine").value);
+  if (i < 0 || !(rapid > 0) || !(line >= 1)) { $("tNow").innerHTML = jobs.length ? "Enter the line Wegstr is on to see the time left." : ""; return; }
+  const t = jobs[i].time, n = Math.min(line, t.lines) - 1;
+  const left = ((t.feedMin - t.atF[n]) / over + (t.rapidLen - t.atR[n]) / rapid) * fac;
+  const done = t.feedMin + t.rapidLen > 0 ? (t.atF[n] / over + t.atR[n] / rapid) / (t.feedMin / over + t.rapidLen / rapid) : 1;
+  let later = 0;
+  for (const j of jobs.slice(i + 1)) later += (j.time.feedMin / over + j.time.rapidLen / rapid) * fac;
+  const at = min => new Date(Date.now() + min * 60000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const rows = [
+    [`Line ${line > t.lines ? t.lines + " (last)" : line} of ${t.lines}`, `${(done * 100).toFixed(1)} % done`],
+    ["Left in this job", `<b>${hms(left)}</b> · done ≈ ${at(left)}`],
+  ];
+  if (i < jobs.length - 1) rows.push([`Plus ${jobs.length - 1 - i} later job${jobs.length - 1 - i > 1 ? "s" : ""}`, `<b>${hms(left + later)}</b> · done ≈ ${at(left + later)}`]);
+  $("tNow").innerHTML = `<table>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("")}</table>`;
+}
+$("tJob").onchange = timeLeft;
+$("tLine").oninput = timeLeft;
+for (const id of ["tRapid", "tOver", "tFactor"]) {
+  try { const v = localStorage.getItem("levelmap." + id); if (v) $(id).value = v; } catch (e) {}
+  $(id).oninput = () => { try { localStorage.setItem("levelmap." + id, $(id).value); } catch (e) {} timeEstimate(); };
+}
+
+// ------------------------------------------------------------------ loading
+
+function setMap(map, name, keepView) {
+  map.ref = map.pts.findIndex(p => p.z === 0);
+  const first = !S.map;
+  map.name = name;
+  S.map = map;
+  if (map.meta.raster_mm) $("raster").value = map.meta.raster_mm;
+  $("csvName").textContent = name;
+  rebuild();
+  if (!keepView || first || !S.moved) fit();
+}
+
+// ------------------------------------------------------------------ live update
+// Chrome/Edge keep a handle to the picked file, so it can be re-read while the exporter
+// rewrites it. A plain <input type=file> File can't be re-read after it changes.
+
+const canWatch = "showOpenFilePicker" in window;
+const W8 = { handle: null, timer: 0, stamp: "" };
+
+function watchCSV(handle) {
+  stopWatch();
+  W8.handle = handle; W8.stamp = "";
+  pollCSV();
+  W8.timer = setInterval(pollCSV, 1000);
+}
+
+function stopWatch() {
+  clearInterval(W8.timer); W8.handle = null; W8.timer = 0;
+  $("live").hidden = true;
+}
+
+async function pollCSV() {
+  const h = W8.handle; if (!h) return;
+  let f;
+  try { f = await h.getFile(); }
+  catch (e) { liveStatus(`waiting for file (${e.name})`, true); return; }
+  const stamp = f.lastModified + ":" + f.size;
+  if (stamp === W8.stamp) return;
+  try {
+    const map = parseCSV(await f.text());
+    W8.stamp = stamp;
+    $("err").textContent = "";
+    setMap(map, f.name, true);
+    liveStatus(`updated ${new Date(f.lastModified).toLocaleTimeString()} · ${map.pts.length} points`);
+  } catch (e) {
+    liveStatus("file being written, retrying", true);   // half-written file; try again next tick
+  }
+}
+
+function liveStatus(t, warn) {
+  $("live").hidden = false;
+  $("liveTxt").textContent = t;
+  $("liveDot").classList.toggle("warn", !!warn);
+}
+
+async function pickCSV() {
+  try {
+    const [h] = await showOpenFilePicker({ id: "levelmap", types: [{ description: "Height map CSV", accept: { "text/csv": [".csv"] } }] });
+    watchCSV(h);
+  } catch (e) { if (e.name !== "AbortError") $("err").textContent = e.message; }
+}
+
+function addJob(name, text) {
+  const g = parseGcode(text);
+  const toPath = a => { const p = new Path2D(); for (let i = 0; i < a.length; i += 4) { p.moveTo(a[i], a[i + 1]); p.lineTo(a[i + 2], a[i + 3]); } return p; };
+  S.jobs = S.jobs.filter(j => j.name !== name);
+  const depths = new Map();   // depth rounded to 1 µm → segment count; stops counting past 9 values
+  for (const z of g.cutZ) { const d = Math.round(-z * 1000) / 1000; if (depths.has(d) || depths.size < 9) depths.set(d, (depths.get(d) || 0) + 1); }
+  S.jobs.push({ name, text, on: true, ...g, depths, cutPath: toPath(g.cut), airPath: toPath(g.air) });
+  renderJobs();
+}
+
+function renderJobs() {
+  $("jobs").innerHTML = "";
+  S.jobs.forEach((j, idx) => {
+    const l = document.createElement("label");
+    l.innerHTML = `<input type="checkbox" ${j.on ? "checked" : ""}> ${j.name}`;
+    l.firstChild.onchange = e => { S.jobs[idx].on = e.target.checked; S.heat = null; updateStats(); draw(); };
+    $("jobs").appendChild(l);
+  });
+  $("ncName").textContent = S.jobs.length ? `${S.jobs.length} loaded` : "one or more .nc files";
+}
+
+async function loadFiles(files) {
+  $("err").textContent = "";
+  let fitNeeded = false;
+  for (const f of files) {
+    try {
+      const text = await f.text();
+      if (/\.csv$/i.test(f.name)) { setMap(parseCSV(text), f.name); }
+      else { addJob(f.name, text); fitNeeded = true; }
+    } catch (e) { $("err").textContent = f.name + ": " + e.message; }
+  }
+  if (fitNeeded) { S.heat = null; updateStats(); fit(); }
+}
+window.levelmap = { loadFiles, watchCSV: h => watchCSV(h), levelGcode, getSurface };
+
+// Probes the first toolpath point in each cell, like Wegstr's preprocessing.
+function demoMap() {
+  const r = +$("raster").value || 4;
+  const jobs = S.jobs.filter(j => j.on && j.cut.length);
+  const bb = worldBB() || [0, 0, 87, 72];
+  const ox = Math.floor(bb[0]), oy = Math.ceil(bb[3]);
+  const surf = (x, y) => 0.0015 * (x - 40) + 0.0008 * (y - 30) + 0.00004 * ((x - 45) ** 2 + (y - 35) ** 2);
+  const seen = new Map();
+  const visit = (x, y) => {
+    const i = Math.floor((x - ox) / r), j = Math.floor((oy - y) / r), k = i + ";" + j;
+    if (!seen.has(k)) seen.set(k, { i, j, x, y });
+  };
+  if (jobs.length) for (const jb of jobs) for (let q = 0; q < jb.cut.length; q += 4) {
+    const [x0, y0, x1, y1] = jb.cut.subarray(q, q + 4), n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 0.5));
+    for (let s = 0; s <= n; s++) visit(x0 + (x1 - x0) * s / n, y0 + (y1 - y0) * s / n);
+  } else for (let y = oy - r / 2; y > bb[1]; y -= r) for (let x = ox + r / 2; x < bb[2]; x += r) visit(x + (Math.random() - .5) * r * .6, y + (Math.random() - .5) * r * .6);
+  const pts = [...seen.values()], z0 = surf(pts[0].x, pts[0].y);
+  for (const p of pts) p.z = Math.round((surf(p.x, p.y) - z0) / 0.004) * 0.004;
+  const map = { meta: { raster_mm: r }, pts, demo: true };
+  setMap(map, "synthetic demo (not real data)");
+}
+
+// ------------------------------------------------------------------ events
+
+$("csvIn").onchange = e => { stopWatch(); loadFiles([...e.target.files]); };
+if (canWatch) $("csvIn").onclick = e => { e.preventDefault(); pickCSV(); };
+$("liveStop").onclick = stopWatch;
+$("ncIn").onchange = e => loadFiles([...e.target.files]);
+document.addEventListener("dragover", e => e.preventDefault());
+document.addEventListener("drop", e => {
+  e.preventDefault();
+  const files = [...e.dataTransfer.files];
+  // Handles must be requested synchronously, before the drop event ends.
+  const csvItem = canWatch && [...e.dataTransfer.items].find(it => it.kind === "file" && /\.csv$/i.test(it.getAsFile()?.name || ""));
+  const hp = csvItem && csvItem.getAsFileSystemHandle ? csvItem.getAsFileSystemHandle() : null;
+  if (hp) {
+    loadFiles(files.filter(f => !/\.csv$/i.test(f.name)));
+    hp.then(h => h && h.kind === "file" ? watchCSV(h) : loadFiles(files.filter(f => /\.csv$/i.test(f.name))))
+      .catch(() => loadFiles(files.filter(f => /\.csv$/i.test(f.name))));
+  } else {
+    if (files.some(f => /\.csv$/i.test(f.name))) stopWatch();
+    loadFiles(files);
+  }
+});
+$("modeSeg").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  S.mode = b.dataset.m;
+  for (const x of $("modeSeg").children) x.classList.toggle("on", x === b);
+  draw();
+};
+for (const id of ["detilt", "dx", "dy", "raster", "jumpTh", "outTh"]) $(id).oninput = rebuild;
+$("outOn").onchange = rebuild;
+for (const id of ["labels", "rapids", "jumpOn", "dims"]) $(id).onchange = draw;
+$("lineCol").onchange = () => { depthLegend(); draw(); };
+for (const id of ["refX", "refY"]) $(id).oninput = draw;
+$("fitBtn").onclick = fit;
+$("demoBtn").onclick = demoMap;
+$("dtAdd").onclick = () => depthTest("add");
+$("dtSave").onclick = () => depthTest("save");
+$("dtCorners").onclick = dtCorners;
+$("infoBtn").onclick = () => $("help").showModal();
+$("helpClose").onclick = () => $("help").close();
+$("help").onclick = e => { if (e.target === $("help")) $("help").close(); };
+
+let drag = null;
+cv.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY, tx: S.view?.tx, ty: S.view?.ty }; cv.setPointerCapture(e.pointerId); cv.classList.add("drag"); });
+cv.addEventListener("pointerup", () => { drag = null; cv.classList.remove("drag"); });
+cv.addEventListener("pointermove", e => {
+  if (!S.view) return;
+  const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  if (drag) { S.moved = true; S.view.tx = drag.tx + e.clientX - drag.x; S.view.ty = drag.ty + e.clientY - drag.y; draw(); }
+  const x = wx(px), y = wy(py), ro = $("readout");
+  let t = `X ${x.toFixed(2)}  Y ${y.toFixed(2)} mm`;
+  const q = S.map && valueAt(x, y);
+  if (q && S.mode !== "points") t += ` · surface ${fmt(q.v)} mm`;
+  if (q && q.near) t += ` · nearest probe (${q.near.i},${q.near.j}) ${fmt(q.near.v)} mm, ${q.d.toFixed(1)} mm away`;
+  ro.textContent = t; ro.hidden = false;
+});
+cv.addEventListener("pointerleave", () => { $("readout").hidden = true; });
+cv.addEventListener("wheel", e => {
+  if (!S.view) return;
+  e.preventDefault();
+  const r = cv.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top;
+  const f = Math.exp(-e.deltaY * 0.0015), x = wx(px), y = wy(py);
+  S.moved = true;
+  S.view.s *= f; S.view.tx = px - x * S.view.s; S.view.ty = py + y * S.view.s;
+  draw();
+}, { passive: false });
+cv.addEventListener("dblclick", fit);
+new ResizeObserver(resize).observe(cv);
+updateLegend();
+renderExports();
+timeEstimate();
+$("noLive").hidden = canWatch;
+</script>
+</body>
+</html>

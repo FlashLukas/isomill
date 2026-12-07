@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wegstr Surfacing</title>
+<!--
+  Surfacing G-code generator for the Wegstr CNC: one rectangle, flat end mill,
+  zig-zag or rectangular spiral. Open in any browser; works offline, no libraries.
+  Output follows the same conventions as the aaltoCAM jobs (G21, G90, comments in brackets).
+-->
+<style>
+:root{
+  --bg:#f5f4f0;--panel:#fff;--fg:#1d1d1b;--muted:#6b6a64;--line:#dedad1;--accent:#2f6fb0;--warn:#a5521b;
+  --stock:#ebe7dc;--sweep:rgba(47,111,176,.30);--path:#1d1d1b;--rapid:#8a877f;--start:#2e8b57;
+  font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --bg:#151514;--panel:#1f1f1d;--fg:#ebe9e4;--muted:#9a978f;--line:#363530;--accent:#82b3e8;--warn:#e39a62;
+  --stock:#2c2b28;--sweep:rgba(130,179,232,.30);--path:#ebe9e4;--rapid:#77746c;--start:#5cc48a;color-scheme:dark;}}
+:root[data-theme="dark"]{--bg:#151514;--panel:#1f1f1d;--fg:#ebe9e4;--muted:#9a978f;--line:#363530;--accent:#82b3e8;--warn:#e39a62;
+  --stock:#2c2b28;--sweep:rgba(130,179,232,.30);--path:#ebe9e4;--rapid:#77746c;--start:#5cc48a;color-scheme:dark;}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);height:100vh;display:flex;overflow:hidden}
+aside{width:310px;flex:none;background:var(--panel);border-right:1px solid var(--line);padding:16px;overflow-y:auto}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#view{flex:1;position:relative;min-height:200px}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+h1{font-size:16px;margin:0 0 4px}
+h2{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:18px 0 8px;font-weight:600}
+p{color:var(--muted);font-size:12.5px;line-height:1.45;margin:0 0 8px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0}
+.row span{font-size:13px}
+.row small{color:var(--muted);font-size:11.5px}
+input[type=number]{width:84px;font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg);text-align:right}
+select{font:inherit;padding:4px 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--fg)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:6px 0}
+.seg button{flex:1;border:0;background:none;color:var(--fg);padding:6px 4px;font:inherit;font-size:13px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button.on{background:var(--accent);color:#fff}
+label.check{display:flex;align-items:center;gap:8px;margin:6px 0;font-size:13px}
+.btns{display:flex;gap:8px;margin-top:14px}
+button.main{flex:1;font:inherit;font-weight:600;border:0;border-radius:6px;background:var(--accent);color:#fff;padding:8px;cursor:pointer}
+button.plain{flex:1;font:inherit;border:1px solid var(--line);border-radius:6px;background:none;color:var(--fg);padding:8px;cursor:pointer}
+button.plain:hover{border-color:var(--accent)}
+table{border-collapse:collapse;width:100%;font-size:12.5px}
+td{padding:2px 0}td+td{text-align:right;font-variant-numeric:tabular-nums}
+#err{color:var(--warn);font-size:12.5px;font-weight:600;margin-top:8px}
+#codeWrap{height:34%;min-height:120px;border-top:1px solid var(--line);display:flex;flex-direction:column;background:var(--panel)}
+#codeHead{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;font-size:12px;color:var(--muted)}
+textarea{flex:1;border:0;resize:none;background:var(--bg);color:var(--fg);font:12px/1.45 Consolas,"Cascadia Mono",monospace;padding:8px 12px}
+.legend{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 9px;display:flex;gap:12px;flex-wrap:wrap}
+.sw{display:inline-block;width:14px;height:8px;border-radius:2px;vertical-align:middle;margin-right:4px}
+@media (max-width:720px){body{flex-direction:column;height:auto;overflow:auto}aside{width:auto;border-right:0;border-bottom:1px solid var(--line)}#view{height:55vh;flex:none}#codeWrap{height:40vh}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Wegstr surfacing</h1>
+  <p>Flat end mill over one rectangle. Zero is X0 Y0 at the bottom-left corner of the rectangle, Z0 on top of the surface.</p>
+
+  <h2>Rectangle</h2>
+  <div class="row"><span>Width X</span><span><input type="number" id="w" value="100" min="0.1" step="1"> mm</span></div>
+  <div class="row"><span>Height Y</span><span><input type="number" id="h" value="80" min="0.1" step="1"> mm</span></div>
+  <div class="row"><span>Tool at edge</span>
+    <select id="edge">
+      <option value="inside">stays inside</option>
+      <option value="center">centre on edge</option>
+      <option value="over">overhangs edge</option>
+    </select></div>
+  <p id="edgeHint"></p>
+
+  <h2>Tool</h2>
+  <div class="row"><span>Diameter</span><span><input type="number" id="d" value="3" min="0.1" step="0.1"> mm</span></div>
+  <div class="row"><span>Overlap</span><span><input type="number" id="ov" value="40" min="0" max="90" step="5"> %</span></div>
+
+  <h2>Pattern</h2>
+  <div class="seg" id="pat"><button data-v="zigzag" class="on">Zig-zag</button><button data-v="spiral">Spiral</button></div>
+  <div class="row" id="zzRow"><span>Rows along</span><select id="zzDir"><option value="x">X</option><option value="y">Y</option></select></div>
+  <label class="check" id="finRow"><input type="checkbox" id="fin" checked> Finishing pass around the edge</label>
+  <div class="row" id="spRow" hidden><span>Spiral</span>
+    <select id="spDir">
+      <option value="out-cw">outside in, clockwise</option>
+      <option value="out-ccw">outside in, counter-clockwise</option>
+      <option value="in-cw">inside out, clockwise</option>
+      <option value="in-ccw">inside out, counter-clockwise</option>
+    </select></div>
+
+  <h2>Depth and feeds</h2>
+  <div class="row"><span>Total depth</span><span><input type="number" id="depth" value="0.2" min="0.001" step="0.05"> mm</span></div>
+  <div class="row"><span>Depth per pass</span><span><input type="number" id="dpp" value="0.1" min="0.001" step="0.05"> mm</span></div>
+  <div class="row"><span>Safe Z</span><span><input type="number" id="safe" value="2" min="0.1" step="0.5"> mm</span></div>
+  <div class="row"><span>Feed XY</span><span><input type="number" id="feed" value="100" min="1" step="10"> mm/min</span></div>
+  <div class="row"><span>Plunge feed</span><span><input type="number" id="plunge" value="30" min="1" step="5"> mm/min</span></div>
+  <div class="row"><span>Spindle <small>(0 = no S word)</small></span><span><input type="number" id="rpm" value="11000" min="0" step="1000"> rpm</span></div>
+
+  <div id="err"></div>
+
+  <h2>Result</h2>
+  <table id="stats"></table>
+
+  <div class="btns"><button class="main" id="dl">Download .nc</button><button class="plain" id="copy">Copy</button></div>
+</aside>
+<main>
+  <div id="view">
+    <canvas id="cv"></canvas>
+    <div class="legend">
+      <span><i class="sw" style="background:var(--stock)"></i>rectangle</span>
+      <span><i class="sw" style="background:var(--sweep)"></i>area the tool cuts</span>
+      <span><i class="sw" style="background:var(--path);height:2px"></i>tool centre</span>
+      <span><i class="sw" style="background:var(--start);border-radius:50%;width:8px"></i>start</span>
+    </div>
+  </div>
+  <div id="codeWrap">
+    <div id="codeHead"><span id="fname">G-code</span><span id="lines"></span></div>
+    <textarea id="code" readonly spellcheck="false"></textarea>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const RAPID = 170;                 // Wegstr travel speed, mm/min, used only for the time estimate
+const FIELDS = ["w", "h", "edge", "d", "ov", "zzDir", "fin", "spDir", "depth", "dpp", "safe", "feed", "plunge", "rpm"];
+let pattern = "zigzag", result = null;
+
+const num = (v, n = 3) => { const s = (+v).toFixed(n).replace(/\.?0+$/, ""); return s === "-0" ? "0" : s; };
+
+function params() {
+  const g = id => +$(id).value;
+  return { w: g("w"), h: g("h"), edge: $("edge").value, d: g("d"), ov: g("ov"), pattern,
+           zzDir: $("zzDir").value, fin: $("fin").checked, spDir: $("spDir").value,
+           depth: g("depth"), dpp: g("dpp"), safe: g("safe"), feed: g("feed"), plunge: g("plunge"), rpm: g("rpm") };
+}
+
+// Tool-centre path for one depth level, as a list of [x, y].
+function layerPath(p) {
+  const r = p.d / 2;
+  const off = p.edge === "inside" ? r : p.edge === "over" ? -r : 0;
+  const x0 = off, y0 = off, x1 = p.w - off, y1 = p.h - off;
+  if (x1 < x0 - 1e-9 || y1 < y0 - 1e-9) throw new Error("The tool is wider than the rectangle.");
+  const s = p.d * (1 - p.ov / 100);
+  const pts = [];
+  let actual = s;                  // rows and loops are spread evenly, so the real step is at most s
+
+  if (p.pattern === "zigzag") {
+    const alongX = p.zzDir === "x";
+    const [a0, a1, b0, b1] = alongX ? [x0, x1, y0, y1] : [y0, y1, x0, x1];
+    const n = Math.ceil((b1 - b0) / s - 1e-9), st = n ? (b1 - b0) / n : 0;
+    if (n) actual = st;
+    for (let k = 0; k <= n; k++) {
+      const b = b0 + k * st, [u, v] = k % 2 ? [a1, a0] : [a0, a1];
+      pts.push(alongX ? [u, b] : [b, u], alongX ? [v, b] : [b, v]);
+    }
+    if (p.fin) {
+      // go once round the edge, starting from whichever corner the rows ended on
+      const c = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], e = pts[pts.length - 1];
+      const i0 = c.findIndex(q => Math.abs(q[0] - e[0]) < 1e-9 && Math.abs(q[1] - e[1]) < 1e-9);
+      for (let k = 1; k <= 4; k++) pts.push(c[(i0 + k) % 4]);
+    }
+  } else {
+    const cw = p.spDir.endsWith("-cw");
+    const half = Math.min(x1 - x0, y1 - y0) / 2, n = Math.ceil(half / s - 1e-9), st = n ? half / n : 0;
+    if (n) actual = st;
+    for (let k = 0; k < n; k++) {
+      const ax = x0 + k * st, ay = y0 + k * st, bx = x1 - k * st, by = y1 - k * st;
+      const loop = cw ? [[ax, ay], [ax, by], [bx, by], [bx, ay], [ax, ay]]
+                      : [[ax, ay], [bx, ay], [bx, by], [ax, by], [ax, ay]];
+      pts.push(...loop);
+    }
+    // what is left in the middle is a line (or a point, for a square)
+    pts.push([x0 + n * st, y0 + n * st], [x1 - n * st, y1 - n * st]);
+    if (p.spDir.startsWith("in")) pts.reverse();
+  }
+  return { pts: pts.filter((q, i) => i === 0 || Math.hypot(q[0] - pts[i - 1][0], q[1] - pts[i - 1][1]) > 1e-9),
+           step: actual, box: [x0, y0, x1, y1] };
+}
+
+function build() {
+  const p = params();
+  for (const k of ["w", "h", "d", "depth", "dpp", "safe", "feed", "plunge"])
+    if (!(p[k] > 0)) throw new Error(`${$(k).closest(".row").firstElementChild.textContent} must be above 0.`);
+  if (!(p.ov >= 0 && p.ov <= 90)) throw new Error("Overlap must be between 0 and 90 %.");
+  if (p.dpp > p.depth) p.dpp = p.depth;
+
+  const L = layerPath(p);
+  const nz = Math.ceil(p.depth / p.dpp - 1e-9);
+  const zs = Array.from({ length: nz }, (_, i) => -Math.min(p.depth, (i + 1) * p.dpp));
+
+  const desc = p.pattern === "zigzag" ? `zig-zag, rows along ${p.zzDir.toUpperCase()}${p.fin ? ", finishing pass round the edge" : ""}`
+                                      : `spiral ${$("spDir").selectedOptions[0].textContent}`;
+  const edgeTxt = { inside: "tool stays inside the rectangle", center: "tool centre runs on the edge", over: "tool overhangs the edge by its radius" }[p.edge];
+  const out = [
+    `(Wegstr surfacing: rectangle ${num(p.w)} x ${num(p.h)} mm, ${desc})`,
+    `(tool: flat end mill dia ${num(p.d)} mm, overlap ${num(p.ov, 1)} %, stepover ${num(L.step)} mm, ${edgeTxt})`,
+    `(zero: X0 Y0 bottom-left corner of the rectangle, Z0 top of the surface)`,
+    `(depth ${num(p.depth)} mm in ${nz} pass${nz > 1 ? "es" : ""}: ${zs.map(z => num(z)).join(", ")})`,
+    `(feed ${num(p.feed)} mm/min, plunge ${num(p.plunge)} mm/min, generated ${new Date().toLocaleString("sv-SE").slice(0, 16)})`,
+    "G21", "G90", `G00 Z${num(p.safe)}`,
+  ];
+  if (p.rpm > 0) out.push(`S${Math.round(p.rpm)} M03`);
+  out.push(`G01 F${num(p.feed)}`);
+
+  let cut = 0, rapid = 0, plunge = 0;
+  const [sx, sy] = L.pts[0];
+  for (let i = 1; i < L.pts.length; i++) cut += Math.hypot(L.pts[i][0] - L.pts[i - 1][0], L.pts[i][1] - L.pts[i - 1][1]);
+  const end = L.pts[L.pts.length - 1];
+  for (const z of zs) {
+    out.push(`G00 X${num(sx)} Y${num(sy)}`, `G01 Z${num(z)} F${num(p.plunge)}`, `G01 F${num(p.feed)}`);
+    for (const [x, y] of L.pts.slice(1)) out.push(`G01 X${num(x)} Y${num(y)}`);
+    out.push(`G00 Z${num(p.safe)}`);
+    plunge += p.safe - z;
+    rapid += p.safe - z + Math.hypot(end[0] - sx, end[1] - sy);
+  }
+  rapid += Math.hypot(sx, sy);       // from wherever the job starts (assumed X0 Y0) to the first point
+  if (p.rpm > 0) out.push("M05");
+  out.push("M30");
+
+  const minutes = nz * cut / p.feed + nz * p.dpp / p.plunge + rapid / RAPID;
+  return { p, L, zs, code: out.join("\n") + "\n", stats: { cut: cut * nz, minutes, lines: out.length } };
+}
+
+// ------------------------------------------------------------------ preview
+
+const cv = $("cv"), ctx = cv.getContext("2d");
+function draw() {
+  const r = cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
+  if (!result) return;
+  const { p, L } = result, css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const rad = p.d / 2;
+  const bx0 = Math.min(0, L.box[0] - rad), by0 = Math.min(0, L.box[1] - rad);
+  const bx1 = Math.max(p.w, L.box[2] + rad), by1 = Math.max(p.h, L.box[3] + rad);
+  const m = 36, s = Math.min((r.width - 2 * m) / (bx1 - bx0), (r.height - 2 * m - 30) / (by1 - by0));
+  const ox = (r.width - (bx1 - bx0) * s) / 2 - bx0 * s, oy = (r.height - 30 + (by1 - by0) * s) / 2 + by0 * s;
+  const X = x => ox + x * s, Y = y => oy - y * s;
+
+  ctx.fillStyle = css("--stock"); ctx.fillRect(X(0), Y(p.h), p.w * s, p.h * s);
+  ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1; ctx.strokeRect(X(0) + .5, Y(p.h) + .5, p.w * s, p.h * s);
+
+  const path = new Path2D();
+  L.pts.forEach(([x, y], i) => i ? path.lineTo(X(x), Y(y)) : path.moveTo(X(x), Y(y)));
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.strokeStyle = css("--sweep"); ctx.lineWidth = p.d * s; ctx.stroke(path);
+  ctx.strokeStyle = css("--path"); ctx.lineWidth = 1; ctx.stroke(path);
+
+  const [sx, sy] = L.pts[0], [ex, ey] = L.pts[L.pts.length - 1];
+  if (result.zs.length > 1) {
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = css("--rapid");
+    ctx.beginPath(); ctx.moveTo(X(ex), Y(ey)); ctx.lineTo(X(sx), Y(sy)); ctx.stroke(); ctx.setLineDash([]);
+  }
+  ctx.fillStyle = css("--start"); ctx.beginPath(); ctx.arc(X(sx), Y(sy), 5, 0, 7); ctx.fill();
+
+  // origin and dimensions
+  ctx.strokeStyle = "#c0392b"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(0) + 26, Y(0)); ctx.stroke();
+  ctx.strokeStyle = "#2e8b57";
+  ctx.beginPath(); ctx.moveTo(X(0), Y(0)); ctx.lineTo(X(0), Y(0) - 26); ctx.stroke();
+  ctx.fillStyle = css("--muted"); ctx.font = "12px system-ui,sans-serif";
+  ctx.textAlign = "left"; ctx.textBaseline = "top"; ctx.fillText("X0 Y0", X(0) + 4, Y(0) + 4);
+  ctx.textAlign = "center"; ctx.textBaseline = "bottom"; ctx.fillText(`${num(p.w)} mm`, X(p.w / 2), Y(p.h) - 4);
+  ctx.save(); ctx.translate(X(p.w) + 6, Y(p.h / 2)); ctx.rotate(Math.PI / 2); ctx.fillText(`${num(p.h)} mm`, 0, 0); ctx.restore();
+}
+
+// ------------------------------------------------------------------ wiring
+
+function update() {
+  $("zzRow").hidden = $("finRow").hidden = pattern !== "zigzag";
+  $("spRow").hidden = pattern !== "spiral";
+  $("edgeHint").textContent = {
+    inside: "Cuts exactly the rectangle; the corners stay rounded by the tool radius.",
+    center: "Cuts the rectangle plus a radius around it; the corners stay slightly rounded.",
+    over: "The tool goes a full radius past the edge, so the whole rectangle including its corners is cut.",
+  }[$("edge").value];
+  try {
+    result = build();
+    $("err").textContent = "";
+    const st = result.stats, p = result.p, m = Math.round(st.minutes);
+    $("stats").innerHTML = [
+      ["Stepover (actual)", num(result.L.step) + " mm"],
+      ["Passes", `${result.zs.length} × ${num(p.dpp)} mm`],
+      ["Cut length", (st.cut / 1000).toFixed(2) + " m"],
+      ["Time (estimate)", m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`],
+    ].map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+    $("code").value = result.code;
+    $("fname").textContent = fileName();
+    $("lines").textContent = `${st.lines} lines`;
+  } catch (e) {
+    result = null; $("err").textContent = e.message; $("stats").innerHTML = ""; $("code").value = "";
+  }
+  draw();
+  try { localStorage.setItem("wegstrSurfacing", JSON.stringify({ pattern, ...Object.fromEntries(FIELDS.map(f => [f, $(f).type === "checkbox" ? $(f).checked : $(f).value])) })); } catch {}
+}
+
+function fileName() {
+  const p = result.p;
+  return `surface_${num(p.w)}x${num(p.h)}_d${num(p.d)}_${p.pattern}.nc`;
+}
+
+$("pat").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  pattern = b.dataset.v;
+  for (const x of $("pat").children) x.classList.toggle("on", x === b);
+  update();
+};
+for (const f of FIELDS) $(f).addEventListener($(f).tagName === "SELECT" || $(f).type === "checkbox" ? "change" : "input", update);
+$("dl").onclick = () => {
+  if (!result) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([result.code], { type: "text/plain" }));
+  a.download = fileName(); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("copy").onclick = async () => {
+  if (!result) return;
+  try { await navigator.clipboard.writeText(result.code); } catch { $("code").select(); document.execCommand("copy"); }
+  $("copy").textContent = "Copied"; setTimeout(() => $("copy").textContent = "Copy", 1200);
+};
+new ResizeObserver(draw).observe($("view"));
+
+try {
+  const saved = JSON.parse(localStorage.getItem("wegstrSurfacing") || "null");
+  if (saved) {
+    for (const f of FIELDS) if (f in saved) { if ($(f).type === "checkbox") $(f).checked = saved[f]; else $(f).value = saved[f]; }
+    if (saved.pattern) pattern = saved.pattern;
+    for (const x of $("pat").children) x.classList.toggle("on", x.dataset.v === pattern);
+  }
+} catch {}
+update();
+</script>
+</body>
+</html>
