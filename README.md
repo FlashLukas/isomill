@@ -27,6 +27,16 @@ On top of what Wegstr does, it adds what PCB work needs:
   anywhere on the board and resume.
 - **Real peck drilling** for G73/G83, a time estimate and time left, and a feed
   override.
+- **Surfacing tab**: zig-zag or spiral surfacing G-code for a flat end mill,
+  sized from the height map or the job, deep enough for the lowest map point,
+  loaded straight as the job.
+- **Height map tab**: smooth, cell or point view with contours, tilt removal
+  to show the warp alone, a rotatable 3D surface, sections along X and Y,
+  statistics and a histogram.
+
+Everything else built for the Wegstr (the level-map exporter for the original
+program, the offline viewers, the protocol tools) is listed in
+[docs/features.md](docs/features.md).
 
 | | |
 | --- | --- |

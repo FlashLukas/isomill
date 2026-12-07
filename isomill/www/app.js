@@ -155,7 +155,7 @@ async function fillPorts() {
 
 async function loadProgram() {
   const p = await api("job/program").catch(() => null);
-  if (!p || !p.loaded) { program = null; $("jobInfo").innerHTML = '<span class="muted">No program loaded</span>'; draw(); return; }
+  if (!p || !p.loaded) { program = null; $("jobInfo").innerHTML = '<span class="muted">No program loaded</span>'; draw(); notifyData(); return; }
   program = p;
   program.lines_text = p.text.split("\n");
   const b = p.bounds, cb = p.cut_bounds;
@@ -169,6 +169,7 @@ async function loadProgram() {
   if (cb && $("mx0").value === "") areaFromJob();
   renderGcode();
   fit();
+  notifyData();
 }
 
 // ------------------------------------------------------------------ G-code viewer and editor
@@ -298,7 +299,7 @@ function areaFromJob() {
 async function loadMap() {
   const m = await api("map").catch(() => null);
   heightmap = m && m.exists ? m : null;
-  if (!heightmap) { $("mapInfo").innerHTML = ""; $("mapState").textContent = "none"; $("mapApply").checked = false; draw(); return; }
+  if (!heightmap) { $("mapInfo").innerHTML = ""; $("mapState").textContent = "none"; $("mapApply").checked = false; draw(); notifyData(); return; }
   $("mapApply").checked = heightmap.applied;
   $("mapState").textContent = heightmap.complete ? `${heightmap.nx} × ${heightmap.ny}` : "incomplete";
   const f = heightmap.fit || {};
@@ -327,6 +328,7 @@ async function loadMap() {
     b.onclick = () => post("map/drop", { i, j });
   }
   draw();
+  notifyData();
 }
 
 // ------------------------------------------------------------------ drawing
@@ -628,6 +630,7 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Shift" && !slowKey) { slowKey = true; showJogFeed(); if (held.size) jogUpdate(); }
   if (e.target.matches("input:not([type=range]):not([type=radio]), select, textarea") || document.querySelector("dialog[open]")) return;
   if (e.key === "Escape") { jogReleaseAll(); post("stop"); return; }
+  if (currentTab !== "control") return;   // the machine is jogged only from the Control tab, where it can be seen
   const d = keyDirs[e.key];
   if (d) { e.preventDefault(); if (!e.repeat) jogPress("key:" + e.key, d); }
 });
@@ -743,6 +746,23 @@ $("btnSaveSettings").onclick = async (e) => {
   await loadSettings();
   $("settings").close();
 };
+
+// ------------------------------------------------------------------ tabs
+
+let currentTab = "control";
+function showTab(name) {
+  if (name !== "control") jogReleaseAll();
+  currentTab = name;
+  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.tab === name);
+  for (const p of document.querySelectorAll("[data-pane]")) p.hidden = p.dataset.pane !== name;
+  document.body.classList.toggle("tab-other", name !== "control");
+  for (const fn of tabHooks) fn(name);
+}
+const tabHooks = [];       // surfacing.js and mapview.js redraw when their tab opens
+$("tabs").onclick = (e) => { const b = e.target.closest("button"); if (b) showTab(b.dataset.tab); };
+// Other scripts are told when the map or the program changes.
+const dataHooks = [];
+const notifyData = () => { for (const fn of dataHooks) fn(); };
 
 loadSettings();
 connectWs();

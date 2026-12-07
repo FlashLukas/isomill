@@ -9,6 +9,11 @@
 <body>
 <header class="bar">
   <div class="brand">Isomill</div>
+  <nav class="tabs" id="tabs">
+    <button data-tab="control" class="on">Control</button>
+    <button data-tab="surface">Surfacing</button>
+    <button data-tab="mapview">Height map</button>
+  </nav>
   <div class="conn">
     <select id="port" title="Serial port"></select>
     <button id="btnConnect">Connect</button>
@@ -19,7 +24,7 @@
   <button id="btnStop" class="stop" title="Stop everything (Esc)">STOP</button>
 </header>
 
-<main class="layout">
+<main class="layout" data-pane="control">
   <!-- left: position and manual control -->
   <section class="col">
     <div class="card">
@@ -210,7 +215,140 @@
   </section>
 </main>
 
-<div class="bottom">
+<main class="layout pane" data-pane="surface" hidden>
+  <section class="col">
+    <div class="card form">
+      <h2>Surfacing</h2>
+      <p class="hint">Flat end mill over one rectangle: spoilboard, or the copper of a board before isolation. Z0 is the top of the surface.</p>
+      <div class="subhead">Rectangle <span class="muted">work mm</span></div>
+      <div class="frow"><span>Start X</span><input type="number" id="sfX0" value="0" step="0.5"></div>
+      <div class="frow"><span>Start Y</span><input type="number" id="sfY0" value="0" step="0.5"></div>
+      <div class="frow"><span>Width X</span><input type="number" id="sfW" value="100" min="0.1" step="1"></div>
+      <div class="frow"><span>Height Y</span><input type="number" id="sfH" value="80" min="0.1" step="1"></div>
+      <div class="row">
+        <button id="sfFromMap" class="ghost" title="The probed area of the height map">from height map</button>
+        <button id="sfFromJob" class="ghost" title="The cut area of the loaded job">from job</button>
+      </div>
+      <div class="frow"><span>Tool at the edge</span>
+        <select id="sfEdge">
+          <option value="inside">stays inside</option>
+          <option value="center">centre on the edge</option>
+          <option value="over">overhangs the edge</option>
+        </select></div>
+      <p class="hint" id="sfEdgeHint"></p>
+
+      <div class="subhead">Tool</div>
+      <div class="frow"><span>Diameter mm</span><input type="number" id="sfD" value="3" min="0.1" step="0.1"></div>
+      <div class="frow"><span>Overlap %</span><input type="number" id="sfOv" value="40" min="0" max="90" step="5"></div>
+
+      <div class="subhead">Pattern</div>
+      <div class="seg" id="sfPat"><button data-v="zigzag" class="on">Zig-zag</button><button data-v="spiral">Spiral</button></div>
+      <div class="frow" id="sfZzRow"><span>Rows along</span><select id="sfZzDir"><option value="x">X</option><option value="y">Y</option></select></div>
+      <label class="check" id="sfFinRow"><input type="checkbox" id="sfFin" checked> finishing pass round the edge</label>
+      <div class="frow" id="sfSpRow" hidden><span>Spiral</span>
+        <select id="sfSpDir">
+          <option value="out-cw">outside in, clockwise</option>
+          <option value="out-ccw">outside in, counter-clockwise</option>
+          <option value="in-cw">inside out, clockwise</option>
+          <option value="in-ccw">inside out, counter-clockwise</option>
+        </select></div>
+
+      <div class="subhead">Depth and feeds</div>
+      <div class="frow"><span>Total depth mm</span><input type="number" id="sfDepth" value="0.2" min="0.001" step="0.05"></div>
+      <div class="row"><button id="sfDepthFromMap" class="ghost wide" title="Deep enough to reach the lowest point of the height map below Z0, plus the margin">depth to the lowest map point</button></div>
+      <div class="frow"><span>  margin below it mm</span><input type="number" id="sfMargin" value="0.02" min="0" step="0.01"></div>
+      <div class="frow"><span>Depth per pass mm</span><input type="number" id="sfDpp" value="0.1" min="0.001" step="0.05"></div>
+      <div class="frow"><span>Safe Z mm</span><input type="number" id="sfSafe" value="2" min="0.1" step="0.5"></div>
+      <div class="frow"><span>Feed mm/min</span><input type="number" id="sfFeed" value="100" min="1" step="10"></div>
+      <div class="frow"><span>Plunge mm/min</span><input type="number" id="sfPlunge" value="30" min="1" step="5"></div>
+      <div class="frow"><span>Spindle rpm <small class="muted">0 = no S</small></span><input type="number" id="sfRpm" value="11000" min="0" step="1000"></div>
+    </div>
+  </section>
+
+  <section class="viewcol">
+    <div class="viewbar">
+      <span class="legend"><i class="sw sweep"></i>area cut <i class="sw path"></i>tool centre <i class="sw start"></i>start</span>
+      <span class="cursor" id="sfCursor"></span>
+    </div>
+    <canvas id="sfView"></canvas>
+  </section>
+
+  <section class="col">
+    <div class="card">
+      <h2>Result</h2>
+      <div class="kv" id="sfStats"></div>
+      <div class="warnings" id="sfErr"></div>
+      <button id="sfLoad" class="primary wide" title="Loads it as the job and switches to Control">Load as job</button>
+      <div class="row">
+        <button id="sfDownload" class="ghost">Download .nc</button>
+        <button id="sfCopy" class="ghost">Copy</button>
+      </div>
+      <p class="hint">Surfacing flattens, so leave <i>level with the height map</i> off for it; otherwise the cut follows the warp it is meant to remove. Touch off Z0 on the highest part, or use <i>depth to the lowest map point</i>.</p>
+    </div>
+    <div class="card codecard">
+      <h2>G-code <span class="sub" id="sfLines"></span></h2>
+      <textarea id="sfCode" readonly spellcheck="false"></textarea>
+    </div>
+  </section>
+</main>
+
+<main class="layout pane" data-pane="mapview" hidden>
+  <section class="col">
+    <div class="card">
+      <h2>View</h2>
+      <div class="seg" id="mvMode"><button data-v="2d" class="on">Map</button><button data-v="3d">3D</button></div>
+      <div class="frow"><span>Surface</span>
+        <select id="mvSurf">
+          <option value="smooth" title="Bilinear between nodes, as applied to the job">smooth</option>
+          <option value="cells" title="One value per node">cells</option>
+          <option value="points">points only</option>
+        </select></div>
+      <label class="check"><input type="checkbox" id="mvDetilt"> remove tilt (show warp only)</label>
+      <label class="check"><input type="checkbox" id="mvContours" checked> contours every <input type="number" id="mvContourStep" min="1" step="1" placeholder="auto" class="small"> µm</label>
+      <label class="check"><input type="checkbox" id="mvLabels" checked> values when zoomed in</label>
+      <label class="check"><input type="checkbox" id="mvPoints" checked> probe points</label>
+      <label class="check"><input type="checkbox" id="mvPath" checked> toolpath of the job</label>
+      <div class="frow"><span>Colour scale ± µm</span><input type="number" id="mvSpan" min="1" step="5" placeholder="auto"></div>
+      <div class="frow" id="mvExRow"><span>3D height ×</span><input type="range" id="mvEx" min="-2" max="2" step="0.1" value="0"><output id="mvExVal"></output></div>
+      <div class="row">
+        <button id="mvFit" class="ghost">Fit</button>
+        <button id="mvPng" class="ghost">Save PNG</button>
+        <button id="mvCsv" class="ghost">Save CSV</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Statistics <span class="sub" id="mvRel"></span></h2>
+      <div class="kv" id="mvStats"><span class="muted">No height map</span></div>
+      <canvas id="mvHist" class="hist"></canvas>
+    </div>
+  </section>
+
+  <section class="viewcol">
+    <div class="viewbar">
+      <span class="legend" id="mvLegend"></span>
+      <span class="cursor" id="mvCursor"></span>
+    </div>
+    <canvas id="mvView"></canvas>
+    <div class="jobline"><span id="mvHint">Drag to pan, wheel to zoom, click to place the sections.</span><span></span></div>
+  </section>
+
+  <section class="col">
+    <div class="card">
+      <h2>Section along X <span class="sub" id="mvPxLabel"></span></h2>
+      <canvas id="mvProfX" class="prof"></canvas>
+    </div>
+    <div class="card">
+      <h2>Section along Y <span class="sub" id="mvPyLabel"></span></h2>
+      <canvas id="mvProfY" class="prof"></canvas>
+    </div>
+    <div class="card">
+      <h2>Suspect points</h2>
+      <div class="kv" id="mvSuspects"><span class="muted">none</span></div>
+    </div>
+  </section>
+</main>
+
+<div class="bottom" data-pane="control">
 <section class="log gcode">
   <div class="loghead">
     <h2>G-code <span class="sub" id="gName">no program</span></h2>
@@ -244,5 +382,7 @@
 </dialog>
 
 <script src="app.js"></script>
+<script src="surfacing.js"></script>
+<script src="mapview.js"></script>
 </body>
 </html>
