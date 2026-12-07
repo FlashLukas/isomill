@@ -1,0 +1,19 @@
+(Isomill demo board: drilling)
+G21 G90
+G0 Z2
+M3
+G98
+G81 X4 Y6 Z-1.8 R0.5 F60
+X4 Y10
+X4 Y14
+X4 Y18
+X32 Y6
+X32 Y13
+X32 Y18
+X38 Y18
+X38 Y6
+X38 Y10
+G80
+G0 Z5
+M5
+M30

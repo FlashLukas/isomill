@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Isomill</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">Isomill</div>
+  <div class="conn">
+    <select id="port" title="Serial port"></select>
+    <button id="btnConnect">Connect</button>
+    <button id="btnDisconnect" class="ghost">Disconnect</button>
+  </div>
+  <div id="state" class="badge">—</div>
+  <div id="message" class="message"></div>
+  <button id="btnStop" class="stop" title="Stop everything (Esc)">STOP</button>
+</header>
+
+<main class="layout">
+  <!-- left: position and manual control -->
+  <section class="col">
+    <div class="card">
+      <h2>Position <span class="sub">work mm</span>
+        <select id="wcs" class="wcs" title="Work coordinate system">
+          <option>G54</option><option>G55</option><option>G56</option><option>G57</option><option>G58</option><option>G59</option>
+        </select>
+      </h2>
+      <div class="dro">
+        <div class="axis"><span>X</span><input id="wx" class="dro-val" data-axis="x" value="0.000" title="Click and type a value to set X here"><button data-zero="x" title="Set X0 here">X0</button></div>
+        <div class="axis"><span>Y</span><input id="wy" class="dro-val" data-axis="y" value="0.000" title="Click and type a value to set Y here"><button data-zero="y" title="Set Y0 here">Y0</button></div>
+        <div class="axis"><span>Z</span><input id="wz" class="dro-val" data-axis="z" value="0.000" title="Click and type a value to set Z here"><button data-zero="z" title="Set Z0 here">Z0</button></div>
+      </div>
+      <div class="mpos">machine <span id="mpos">0, 0, 0</span></div>
+      <div class="note" id="posNote"></div>
+      <div class="row">
+        <button id="btnZeroXY">Zero XY</button>
+        <button id="btnGoZero">Go to X0 Y0</button>
+        <button id="btnSpindle" class="toggle">Spindle</button>
+      </div>
+      <div class="row goto" title="Empty = keep that axis. Moving in X/Y rises to safe Z first and stays there unless Z is given. Z moves down stop on touch. Double-click the toolpath view to fill in X and Y.">
+        <button id="btnGoto">Go to</button>
+        <label>X<input type="number" id="gx" step="any"></label>
+        <label>Y<input type="number" id="gy" step="any"></label>
+        <label>Z<input type="number" id="gz" step="any"></label>
+        <label class="mach"><input type="checkbox" id="gMachine"> machine</label>
+      </div>
+      <details class="machine">
+        <summary>Machine coordinates</summary>
+        <p class="hint">The machine has no home switches, so machine zero is a place you choose: a mark or stop on the bed you can return to. Work zeros G54–G59 are stored relative to it and kept between sessions.</p>
+        <div class="row">
+          <button id="btnMachineZero">Set machine zero here (XYZ)</button>
+          <button id="btnMachineZeroXY" class="ghost">XY only</button>
+        </div>
+        <div class="kv" id="wcsTable"></div>
+      </details>
+    </div>
+
+    <div class="card">
+      <h2>Jog <span id="jogArmed" class="sub">stops on touch</span></h2>
+      <div class="steps" id="steps">
+        <label><input type="radio" name="step" value="0" checked>hold</label>
+        <label><input type="radio" name="step" value="0.01">0.01</label>
+        <label><input type="radio" name="step" value="0.1">0.1</label>
+        <label><input type="radio" name="step" value="1">1</label>
+        <label><input type="radio" name="step" value="10">10</label>
+      </div>
+      <div class="jog">
+        <button data-jog="-1,1,0" class="d">↖</button>
+        <button data-jog="0,1,0">Y+</button>
+        <button data-jog="1,1,0" class="d">↗</button>
+        <button data-jog="0,0,1" class="z">Z+</button>
+        <button data-jog="-1,0,0">X−</button>
+        <div class="hub" id="jogHub">mm</div>
+        <button data-jog="1,0,0">X+</button>
+        <div></div>
+        <button data-jog="-1,-1,0" class="d">↙</button>
+        <button data-jog="0,-1,0">Y−</button>
+        <button data-jog="1,-1,0" class="d">↘</button>
+        <button data-jog="0,0,-1" class="z">Z−</button>
+      </div>
+      <div class="override jogspeed">
+        <span>Speed</span><input type="range" id="jogSpeed" min="0" max="100" step="1" value="100">
+        <output id="jogSpeedVal">170</output>
+      </div>
+      <p class="hint">mm/min, for "hold" and steps. Keys: arrows X/Y (two together go diagonally), PgUp/PgDn Z, Shift = slow, Esc stops.</p>
+    </div>
+
+    <div class="card">
+      <h2>Touch-off</h2>
+      <p class="hint">Touch clip on, spindle off. Sets work Z0 at the copper under the tool. Use it after every tool change.</p>
+      <button id="btnTouchOff" class="primary wide">Probe Z here</button>
+      <div class="row">
+        <button id="btnContact" class="ghost" title="Checks whether the touch circuit is closed right now, by dipping Z 0.004 mm and back (the machine checks contact only while Z moves down).">Contact test</button>
+        <span id="contactInfo" class="contact"></span>
+      </div>
+      <div class="kv" id="touchInfo"></div>
+    </div>
+  </section>
+
+  <!-- centre: view -->
+  <section class="viewcol">
+    <div class="viewbar">
+      <button id="btnFit" class="ghost">Fit</button>
+      <label><input type="checkbox" id="showMap" checked> height map</label>
+      <label><input type="checkbox" id="showRapids" checked> rapids</label>
+      <span class="legend" id="legend"></span>
+      <span class="cursor" id="cursor"></span>
+    </div>
+    <canvas id="view"></canvas>
+    <div class="progress"><div id="progressBar"></div></div>
+    <div class="jobline"><span id="jobLine">no job</span><span id="jobTime"></span></div>
+  </section>
+
+  <!-- right: job and probing -->
+  <section class="col">
+    <div class="card">
+      <h2>Job</h2>
+      <label class="file"><input type="file" id="file" accept=".nc,.ngc,.gcode,.gc,.tap,.txt,.cnc,.drl">Open G-code…</label>
+      <div class="kv" id="jobInfo"><span class="muted">No program loaded</span></div>
+      <label class="check level"><input type="checkbox" id="jobLevel"> level with the height map <span id="jobLevelNote" class="muted"></span></label>
+      <div class="row">
+        <button id="btnStart" class="primary">Start</button>
+        <button id="btnPause">Pause</button>
+        <button id="btnResume">Resume</button>
+      </div>
+      <div class="row fromline">
+        <button id="btnFromLine">Continue from line</button>
+        <input type="number" id="fromLine" min="1" step="1" placeholder="line">
+      </div>
+      <p class="hint">Skips the lines before it, rises to safe Z, travels there and feeds down. Click a cut in the view to pick its line.</p>
+      <div class="override">
+        <span>Feed</span><input type="range" id="override" min="10" max="200" step="5" value="100">
+        <output id="overrideVal">100%</output>
+      </div>
+      <p class="hint" id="feedHint"></p>
+    </div>
+
+    <div class="card">
+      <h2>Height map <span id="mapState" class="sub"></span></h2>
+      <div class="grid4">
+        <label>X from<input id="mx0" type="number" step="0.5"></label>
+        <label>to<input id="mx1" type="number" step="0.5"></label>
+        <label>Y from<input id="my0" type="number" step="0.5"></label>
+        <label>to<input id="my1" type="number" step="0.5"></label>
+        <label>spacing<input id="mspacing" type="number" step="0.5" min="1"></label>
+        <button id="btnAreaFromJob" class="ghost">from job</button>
+        <label class="span2">probe at
+          <select id="mmode">
+            <option value="adaptive">adaptive: coarse, then refine where needed</option>
+            <option value="cuts">only where the job cuts</option>
+            <option value="grid">every grid point</option>
+          </select>
+        </label>
+      </div>
+      <div class="probefiles">
+        <span class="muted">Also probe for</span>
+        <label class="file small"><input type="file" id="probeFiles" multiple accept=".nc,.ngc,.gcode,.gc,.tap,.txt,.cnc,.drl">Add G-code…</label>
+        <button id="btnProbeFilesClear" class="ghost">Clear</button>
+        <div id="probeFileList" class="muted"></div>
+      </div>
+      <button id="btnProbeMap" class="primary wide">Probe height map</button>
+      <div class="kv" id="mapInfo"></div>
+      <label class="check"><input type="checkbox" id="mapApply"> apply to the job</label>
+      <div class="row">
+        <button id="btnMapSave" class="ghost">Save CSV</button>
+        <label class="file small"><input type="file" id="mapFile" accept=".csv">Load CSV…</label>
+        <button id="btnMapClear" class="ghost">Clear</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Edge, corner, hole <span class="tag">new</span></h2>
+      <p class="hint">Steps sideways and dips Z 0.004 mm after every step to check contact (the firmware only checks while Z moves down). Spindle off, tip just below the copper surface. Switch on in Settings → "edge, corner and hole probing enabled".</p>
+      <div class="row hole">
+        <label title="How far a probe may travel from where it starts. Edge and corner: toward each edge. Hole/slot: toward the first wall (the second may be up to twice that). Nothing found within it: the probe returns and says so.">Search up to<input type="number" id="searchMax" min="0.1" max="20" step="0.1"> mm from the start</label>
+      </div>
+      <div class="subhead">Edge, toward the copper</div>
+      <div class="row">
+        <button data-edge="X-">X−</button><button data-edge="X+">X+</button>
+        <button data-edge="Y-">Y−</button><button data-edge="Y+">Y+</button>
+      </div>
+      <div class="subhead">Corner → work X0 Y0 <span class="muted">(start outside, diagonally off it, 1–2 mm from both edges)</span></div>
+      <div class="corners">
+        <button data-corner="X-Y+" title="Board lies to the left and behind the tool: its front-right corner">↖ front-right</button>
+        <button data-corner="X+Y+" title="Board lies to the right and behind the tool: its front-left corner">↗ front-left</button>
+        <button data-corner="X-Y-" title="Board lies to the left and in front of the tool: its back-right corner">↙ back-right</button>
+        <button data-corner="X+Y-" title="Board lies to the right and in front of the tool: its back-left corner">↘ back-left</button>
+      </div>
+      <div class="subhead">Hole / slot centre <span class="muted">(tool inside, copper at the rim)</span></div>
+      <div class="row">
+        <button data-hole="X" title="Left and right walls; moves to the X centre, Y unchanged">Centre X</button>
+        <button data-hole="Y" title="Front and back walls; moves to the Y centre, X unchanged">Centre Y</button>
+        <button data-hole="XY" title="Round holes: X, Y, then X again through the centre">Centre XY</button>
+      </div>
+      <div class="row hole">
+        <label class="check"><input type="checkbox" id="holeSet"> and set the centre to</label>
+        <label>X<input type="number" id="holeX" value="0" step="0.01"></label>
+        <label>Y<input type="number" id="holeY" value="0" step="0.01"></label>
+      </div>
+      <div class="kv" id="edgeInfo"></div>
+      <button id="btnEdgeZero" class="ghost wide">Set work zero at the edge</button>
+    </div>
+
+    <div class="card">
+      <button id="btnSettings" class="ghost wide">Settings…</button>
+    </div>
+  </section>
+</main>
+
+<div class="bottom">
+<section class="log gcode">
+  <div class="loghead">
+    <h2>G-code <span class="sub" id="gName">no program</span></h2>
+    <div class="gtools">
+      <label class="check"><input type="checkbox" id="gFollow" checked> follow</label>
+      <button id="btnGNew" class="ghost">New</button>
+      <button id="btnGEdit" class="ghost">Edit</button>
+      <button id="btnGApply" class="ghost" hidden>Load edited</button>
+      <button id="btnGCancel" class="ghost" hidden>Cancel</button>
+      <button id="btnGSave" class="ghost">Save…</button>
+    </div>
+  </div>
+  <div id="gview" title="Click a line to continue from it"></div>
+  <textarea id="gedit" spellcheck="false" hidden></textarea>
+</section>
+<section class="log">
+  <div class="loghead"><h2>Log</h2><button id="btnClearAlarm" class="ghost">Clear alarm</button></div>
+  <div id="log"></div>
+</section>
+</div>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Settings</h2>
+    <div id="settingsFields" class="settings"></div>
+    <div class="row end">
+      <button value="cancel" class="ghost">Cancel</button>
+      <button id="btnSaveSettings" value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
