@@ -107,8 +107,9 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, r.width, r.height);
     if (!result) return;
     const { p, L } = result, rad = p.d / 2;
-    let bx0 = Math.min(p.x0, L.box[0] - rad), by0 = Math.min(p.y0, L.box[1] - rad);
-    let bx1 = Math.max(p.x0 + p.w, L.box[2] + rad), by1 = Math.max(p.y0 + p.h, L.box[3] + rad);
+    // the rectangle, the tool's reach and the work origin all stay in view
+    const bx0 = Math.min(0, p.x0, L.box[0] - rad), by0 = Math.min(0, p.y0, L.box[1] - rad);
+    const bx1 = Math.max(0, p.x0 + p.w, L.box[2] + rad), by1 = Math.max(0, p.y0 + p.h, L.box[3] + rad);
     const m = 40, s = Math.min((r.width - 2 * m) / (bx1 - bx0), (r.height - 2 * m) / (by1 - by0));
     const ox = (r.width - (bx1 - bx0) * s) / 2 - bx0 * s, oy = (r.height + (by1 - by0) * s) / 2 + by0 * s;
     const X = x => ox + x * s, Y = y => oy - y * s;

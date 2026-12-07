@@ -36,7 +36,8 @@ On top of what Wegstr does, it adds what PCB work needs:
 
 Everything else built for the Wegstr (the level-map exporter for the original
 program, the offline viewers, the protocol tools) is listed in
-[docs/features.md](docs/features.md).
+[docs/features.md](docs/features.md). A short illustrated overview is in
+[docs/showcase](docs/showcase).
 
 | | |
 | --- | --- |

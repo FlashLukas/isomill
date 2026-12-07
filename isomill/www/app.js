@@ -359,7 +359,9 @@ function fit() {
   let first = true;
   const take = (x0, y0, x1, y1) => { if (first) { b = [x0, y0, x1, y1]; first = false; } else grow(x0, y0, x1, y1); };
   if (program && program.bounds) take(program.bounds[0], program.bounds[1], program.bounds[3], program.bounds[4]);
-  if (heightmap) take(heightmap.x0, heightmap.y0, heightmap.x0 + heightmap.dx * (heightmap.nx - 1), heightmap.y0 + heightmap.dy * (heightmap.ny - 1));
+  // map cells are drawn half a spacing beyond the outer nodes
+  if (heightmap) take(heightmap.x0 - heightmap.dx / 2, heightmap.y0 - heightmap.dy / 2,
+                      heightmap.x0 + heightmap.dx * (heightmap.nx - 0.5), heightmap.y0 + heightmap.dy * (heightmap.ny - 0.5));
   if (st) grow(st.wpos[0], st.wpos[1], st.wpos[0], st.wpos[1]);
   grow(0, 0, 0, 0);
   const w = canvas.clientWidth, h = canvas.clientHeight, pad = 30;

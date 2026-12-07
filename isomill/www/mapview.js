@@ -328,7 +328,7 @@
     lab(D.x1, hm.y0, `X ${fmt(D.x1, 0)}`);
     lab(hm.x0, D.y1, `Y ${fmt(D.y1, 0)}`);
     ctx.textAlign = "left";
-    ctx.fillText(`height × ${Math.round(zScale())}  ·  drag to turn, Shift+drag to move, wheel to zoom`, 10, h - 12);
+    ctx.fillText(`height × ${Math.round(zScale())}`, 10, h - 12);
   }
 
   // ------------------------------------------------------------ main draw
