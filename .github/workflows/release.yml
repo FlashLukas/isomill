@@ -1,0 +1,67 @@
+# Pushing a tag like v0.1.0 builds the Windows release and publishes it on GitHub.
+# The tag must match isomill.__version__.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:        # build only: the zip is kept as a workflow artifact
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File packaging\build.ps1
+
+      - name: Tests
+        shell: pwsh
+        run: .venv\Scripts\python.exe -m pytest -q
+
+      - name: Smoke test the exe against the simulator
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\isomill\isomill.exe -ArgumentList "--sim","--no-browser","--http","8799" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Milliseconds 500
+            try { $s = Invoke-RestMethod http://127.0.0.1:8799/api/status; $ok = $s.sim } catch {}
+          }
+          Stop-Process $p -Force
+          if (-not $ok) { throw "isomill.exe did not answer in sim mode" }
+
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = .venv\Scripts\python.exe -c "import isomill; print(isomill.__version__)"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne "v$v") {
+            throw "tag $env:GITHUB_REF_NAME does not match isomill.__version__ $v"
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isomill-${{ steps.v.outputs.version }}-windows-x64
+          path: dist/isomill-${{ steps.v.outputs.version }}-windows-x64.zip
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create $env:GITHUB_REF_NAME
+          "dist/isomill-${{ steps.v.outputs.version }}-windows-x64.zip"
+          --title "Isomill ${{ steps.v.outputs.version }}"
+          --generate-notes

@@ -75,7 +75,26 @@ may differ in ways that are not.
 
 ## Getting started
 
-Isomill runs on Windows with Python 3.11 or newer.
+Isomill runs on Windows.
+
+### Download
+
+1. Download `isomill-<version>-windows-x64.zip` from the
+   [latest release](https://github.com/FlashLukas/isomill/releases/latest) and
+   unzip it anywhere. It needs no Python and no installation.
+2. Close Wegstr: only one program can use the machine's COM port.
+3. Run `isomill\isomill.exe`. It finds the machine and opens the GUI at
+   http://127.0.0.1:8765/. The console window shows the log; closing it stops
+   Isomill.
+
+The exe is not code-signed, so Windows SmartScreen may say it is from an
+unknown publisher the first time: choose *More info*, then *Run anyway*. To try
+it without a machine, run `isomill.exe --sim` from a terminal in that folder;
+the demo jobs are in `isomill\examples\`.
+
+### From source
+
+This needs Python 3.11 or newer.
 
 1. Install Python from [python.org](https://www.python.org/downloads/), or with
    `winget install Python.Python.3.12`.

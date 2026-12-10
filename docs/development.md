@@ -128,3 +128,24 @@ rename, the older `%USERPROFILE%\.pcbmill\` is copied there.
   protocol notes.
 
 The `*_sim` variants belong to the simulator.
+
+## Windows release
+
+`packaging\build.ps1` builds `dist\isomill\` (the exe, with Python and the
+packages inside, plus README, LICENSE and the examples) and
+`dist\isomill-<version>-windows-x64.zip`. It uses PyInstaller with
+`packaging\isomill.spec`; `packaging\launcher.py` is the exe's entry point and
+keeps the console open after an error.
+
+To publish one: set `__version__` in `isomill/__init__.py`, commit, then push
+a matching tag:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` then builds on GitHub's Windows runner, runs
+the tests and a smoke test of the exe against the simulator, and creates the
+release with the zip attached. Running the workflow by hand (Actions, *Run
+workflow*) builds the zip as an artifact without publishing anything.
